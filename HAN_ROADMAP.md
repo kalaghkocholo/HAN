@@ -1197,7 +1197,7 @@ storage فعلی کل session object را در cookieهای script-readable ذخ
 
 ## ۴.۱۰ ادامهٔ کار
 
-1. **اولویت اول:** آماده‌سازی patch پیشنهادی برای خطای `isAuthRecoveryCallback` و تست‌های startup/recovery؛ تا زمان اجازهٔ صریح، هیچ کد اجرایی تغییر نمی‌کند.
+1. **انجام شد:** تعریف helper تشخیص `auth=recovery` در `js/core.js` و افزودن آزمون مستقل؛ آزمون CI و مرورگر واقعی هنوز در انتظار اجراست.
 2. از کاربر/داشبورد تأیید شود `private` در Exposed schemas وجود دارد یا خیر؛ ابزار فعلی این تنظیم را نشان نمی‌دهد.
 3. redirect allowlist و وضعیت leaked password protection در Auth Dashboard بازبینی شود؛ تنظیمی تغییر نکند.
 4. تصمیم درباره نگه‌داری یا حذف draft/outbox هنگام logout اخذ شود.
@@ -1214,3 +1214,46 @@ storage فعلی کل session object را در cookieهای script-readable ذخ
 - Supabase database linter 0029: https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
 - Supabase securing the Data API: https://supabase.com/docs/guides/api/securing-your-api
 - Supabase sessions: https://supabase.com/docs/guides/auth/sessions
+
+
+## ۴.۱۱ اصلاح محدود بازیابی رمز و آزمون regression ـ 2026-12-11
+
+### تغییر اجرایی انجام‌شده
+
+- در `js/core.js` تابع `isAuthRecoveryCallback()` تعریف شد.
+- تابع فقط query marker دقیق `auth=recovery` را می‌پذیرد؛ مسیرهای عادی، OAuth با `code` و مقادیر دیگر recovery محسوب نمی‌شوند.
+- اگر URL قابل parse نباشد، تابع با مقدار `false` fail-closed می‌شود.
+- مسیر ورود عادی، OAuth، ذخیره‌سازی نشست، SDK و تنظیمات Supabase تغییر نکردند.
+- هیچ توکن، cookie، localStorage یا دادهٔ کاربر در log جدید ثبت نمی‌شود.
+
+### آزمون افزوده‌شده
+
+فایل جدید `tests/auth-recovery.test.mjs` سه گروه سناریو را پوشش می‌دهد:
+1. تشخیص query بازیابی با ترتیب‌های مختلف پارامترها.
+2. رد URL عادی، login/signup و OAuth callback معمولی.
+3. رد URL نامعتبر بدون پرتاب خطا.
+
+این آزمون helper واقعی تعریف‌شده در `core.js` را از متن همان فایل استخراج و در VM اجرا می‌کند؛ بنابراین اگر تعریف helper حذف یا خراب شود، تست fail خواهد شد. این تست، integration کامل Supabase یا مرورگر نیست.
+
+### Commitهای main
+
+- `e79e0d32f95769a8d0ff0d28cb075e5638970137` — تعریف helper در core.
+- `bf09494ee528e2e8564a42886e1d085058fa29ce` — ایجاد آزمون جدید.
+- `d2387894ad05932e0175204622c2bee025ad29c3` — اصلاح اولیهٔ استخراج helper در تست.
+- `1ace48057df4ca596c097dc042d20f4a5c04eb6d` — مقاوم‌سازی استخراج helper در تست.
+
+همهٔ تغییرها مستقیماً روی `main` انجام شده‌اند؛ هیچ شاخه‌ای ساخته نشده است.
+
+### وضعیت اعتبارسنجی
+
+- تغییر فایل‌ها از GitHub تأیید شده است.
+- اجرای محلی `npm test`, `npm run validate` و `npm run build` در این محیط انجام نشده است.
+- اجرای workflow برای commitهای بالا هنوز تأیید نشده است؛ نتیجهٔ سبز CI یا deploy اعلام نمی‌شود.
+- آزمون واقعی Safari و PWA نصب‌شده روی iPhone انجام نشده است.
+
+### ادامهٔ کار
+
+1. اجرای کامل `npm test`, `npm run validate` و `npm run build` در CI یا محیط Node هم‌نسخه با پروژه.
+2. بررسی startup با session معتبر، بدون session و recovery callback در مرورگر.
+3. آزمایش روی Safari و نسخهٔ Add to Home Screen آیفون؛ بستن کامل برنامه و اجرای دوباره، refresh token و تکمیل تغییر رمز.
+4. فقط پس از مشاهدهٔ نتیجهٔ دستگاه، علت باقی‌ماندهٔ ورود مجدد بررسی شود؛ این patch به‌تنهایی تضمین نمی‌کند تمام مشکلات ماندگاری نشست حل شده‌اند.
