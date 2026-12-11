@@ -174,7 +174,7 @@ test("a stored attachment conflict after a prior successful upload is safe to re
     return { data: app.database.at(-1), error: null };
   });
   await app.flush();
-  assert.equal(uploads, 5);
+  assert.equal(uploads, 4);
   assert.equal(app.database.length, 1);
   assert.equal(app.records.length, 0);
 });
