@@ -290,7 +290,7 @@ if (html.includes('id="navSpacesBtn"') || sources["js/spaces.js"].includes('b.da
   errors.push("groups must be accessed from the unified conversations page, not a separate bottom navigation tab");
 }
 const chatSource = sources["js/chat-menu-v5.js"];
-if (!/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"]) || !sources["service-worker.js"].includes('styles.css?v=20261109-call-reject-round1') || !sources["service-worker.js"].includes('core.js?v=20261126-persistent-auth1') || !sources["service-worker.js"].includes('spaces.js?v=20261126-avatar-origin1') || !sources["service-worker.js"].includes('local-store.js?v=20261107-contact-photo1') || !sources["service-worker.js"].includes('calls.js?v=20261126-legacy-iphone2') || !sources["service-worker.js"].includes('chat-menu-v5.js?v=20261211-voice-bytes2') || !sources["service-worker.js"].includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('calls.js?v=20261126-legacy-iphone2') || !html.includes('chat-menu-v5.js?v=20261211-voice-bytes2')) {
+if (!/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"]) || !sources["service-worker.js"].includes('styles.css?v=20261109-call-reject-round1') || !sources["service-worker.js"].includes('core.js?v=20261211-session-diagnostics1') || !sources["service-worker.js"].includes('spaces.js?v=20261126-avatar-origin1') || !sources["service-worker.js"].includes('local-store.js?v=20261107-contact-photo1') || !sources["service-worker.js"].includes('calls.js?v=20261126-legacy-iphone2') || !sources["service-worker.js"].includes('chat-menu-v5.js?v=20261211-voice-bytes2') || !sources["service-worker.js"].includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('calls.js?v=20261126-legacy-iphone2') || !html.includes('chat-menu-v5.js?v=20261211-voice-bytes2')) {
   errors.push("service-worker.js must use the current shell cache and core asset versions");
 }
 if (!chatSource.includes('quote.dataset.replyTarget=String(m.reply_to_id)') ||
@@ -321,7 +321,7 @@ for (const [passed, message] of safeUpdateChecks) { if (!passed) errors.push(mes
 const loaderChecks = [
   [html.includes('script.src="./js/supabase-sdk.js"') && html.includes("watchScript(script,()=>{") && html.includes("loadLocalScripts();"),
     "index.html must wait for the local Supabase SDK before loading the app core"],
-  [html.includes('core.src="./js/core.js?v=20261126-persistent-auth1"') && html.includes("watchScript(core,()=>{") && html.includes("فرناز هنگام راه‌اندازی با خطای اجرایی روبه‌رو شد"),
+  [html.includes('core.src="./js/core.js?v=20261211-session-diagnostics1"') && html.includes("watchScript(core,()=>{") && html.includes("فرناز هنگام راه‌اندازی با خطای اجرایی روبه‌رو شد"),
     "index.html must handle successful, failed, and stalled core-script loading"],
   [html.includes("watchScript(script,loadNextFeature,()=>{") && html.includes("featureScripts[featureIndex++]") && html.includes('if(typeof window.FarnazBoot==="function")window.FarnazBoot();'),
     "index.html must load feature scripts sequentially and boot only after the loader sequence"],
@@ -382,8 +382,8 @@ const authChecks = [
    sources["js/auth-storage.js"].includes("async setItem(key,value)") &&
    sources["js/auth-storage.js"].includes("async removeItem(key)") &&
    sources["js/auth-storage.js"].includes("SameSite=Lax") &&
-   html.includes("./js/auth-storage.js?v=20261126-cookie-session1") &&
-   sources["service-worker.js"].includes("auth-storage.js?v=20261126-cookie-session1"),
+   html.includes("./js/auth-storage.js?v=20261211-session-diagnostics1") &&
+   sources["service-worker.js"].includes("auth-storage.js?v=20261211-session-diagnostics1"),
     "js/core.js must keep the explicit persisted Supabase session configuration"],
   [coreSource.includes("client.auth.signInWithPassword({email,password})"),
     "js/core.js must retain the email/password sign-in path"],
@@ -584,11 +584,11 @@ if (!viewportControllerSource.includes("win.FarnazChatViewportController") ||
     sources["js/chat-menu-v5.js"].includes("const syncChatViewport=")) {
   errors.push("Conversation viewport and keyboard geometry must have one tested controller, with no competing legacy handlers.");
 }
-if (!html.includes("./js/chat-viewport-controller.js?v=20261107-viewport1") ||
+if (!html.includes("./js/chat-viewport-controller.js?v=20261211-keyboard-anchor1") ||
     !html.includes("styles.css?v=20261109-call-reject-round1") ||
     !html.includes("chat-viewport.css?v=20261107-viewport1") ||
     !/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"]) ||
-    !sources["service-worker.js"].includes("./js/chat-viewport-controller.js?v=20261107-viewport1") ||
+    !sources["service-worker.js"].includes("./js/chat-viewport-controller.js?v=20261211-keyboard-anchor1") ||
     !(html.includes('class="composer-shell conversation-composer-shell">') && html.includes('id="replyPreview" class="message-quote composer-reply-preview"'))) {
   errors.push("Conversation viewport release must load the controller, keep reply preview inside the composer, and refresh the shell cache.");
 }
