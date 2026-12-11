@@ -131,14 +131,14 @@ if (!chatOutbox.includes("window.FarnazFlushPrivateOutbox=flushPrivateOutbox") |
   errors.push("Private messages must be durably queued and fault-injection tested for upload interruption, ambiguous inserts, and intentional duplicate text");
 }
 if (!html.includes("./js/local-store.js?v=20261107-contact-photo1") ||
-    !html.includes("./js/chat-menu-v5.js?v=20261211-voice-outbox1") ||
+    !html.includes("./js/chat-menu-v5.js?v=20261211-voice-bytes2") ||
     !/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"])) {
   errors.push("App and service worker must reference the durable outbox release assets");
 }
 const privateChatModel = sources["js/private-chat-model.js"];
 const privateChatMenu = sources["js/chat-menu-v5.js"];
 const privateChatModelPosition = html.indexOf("./js/private-chat-model.js?v=20261107-private-chat1");
-const privateChatMenuPosition = html.indexOf("./js/chat-menu-v5.js?v=20261211-voice-outbox1");
+const privateChatMenuPosition = html.indexOf("./js/chat-menu-v5.js?v=20261211-voice-bytes2");
 if (privateChatModelPosition < 0 || privateChatMenuPosition < 0 || privateChatModelPosition > privateChatMenuPosition) {
   errors.push("index.html must load the private chat model before chat-menu-v5.js");
 }
@@ -290,7 +290,7 @@ if (html.includes('id="navSpacesBtn"') || sources["js/spaces.js"].includes('b.da
   errors.push("groups must be accessed from the unified conversations page, not a separate bottom navigation tab");
 }
 const chatSource = sources["js/chat-menu-v5.js"];
-if (!/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"]) || !sources["service-worker.js"].includes('styles.css?v=20261109-call-reject-round1') || !sources["service-worker.js"].includes('core.js?v=20261126-persistent-auth1') || !sources["service-worker.js"].includes('spaces.js?v=20261126-avatar-origin1') || !sources["service-worker.js"].includes('local-store.js?v=20261107-contact-photo1') || !sources["service-worker.js"].includes('calls.js?v=20261126-legacy-iphone2') || !sources["service-worker.js"].includes('chat-menu-v5.js?v=20261211-voice-outbox1') || !sources["service-worker.js"].includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('calls.js?v=20261126-legacy-iphone2') || !html.includes('chat-menu-v5.js?v=20261211-voice-outbox1')) {
+if (!/const CACHE_NAME="farnaz-shell-v\d+";/.test(sources["service-worker.js"]) || !sources["service-worker.js"].includes('styles.css?v=20261109-call-reject-round1') || !sources["service-worker.js"].includes('core.js?v=20261126-persistent-auth1') || !sources["service-worker.js"].includes('spaces.js?v=20261126-avatar-origin1') || !sources["service-worker.js"].includes('local-store.js?v=20261107-contact-photo1') || !sources["service-worker.js"].includes('calls.js?v=20261126-legacy-iphone2') || !sources["service-worker.js"].includes('chat-menu-v5.js?v=20261211-voice-bytes2') || !sources["service-worker.js"].includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('call-ui.css?v=20261126-avatar-fit1') || !html.includes('calls.js?v=20261126-legacy-iphone2') || !html.includes('chat-menu-v5.js?v=20261211-voice-bytes2')) {
   errors.push("service-worker.js must use the current shell cache and core asset versions");
 }
 if (!chatSource.includes('quote.dataset.replyTarget=String(m.reply_to_id)') ||
