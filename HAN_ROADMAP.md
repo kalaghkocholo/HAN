@@ -30,7 +30,7 @@
 - مخزن مرجع: `kalaghkocholo/HAN`
 - شاخه مرجع: `main`
 - اولویت انتشار/آزمایش کاربر: GitHub Pages؛ Vercel در گذشته روی دستگاه کاربر درست باز نشده و نباید صرفاً به موفقیت deployment اکتفا کرد.
-- وضعیت نقشه راه: **گام‌های ۱ و ۲ تکمیل‌شده؛ گام ۳ تصویب‌شده و در مرحله طراحی تفصیلی/آماده‌سازی معیارهای پیاده‌سازی؛ گام ۴ بعدی است.**
+- وضعیت نقشه راه: **گام‌های ۱ و ۲ تکمیل‌شده؛ گام ۳ با تأیید کاربر نهایی شده؛ گام ۴ (احراز هویت و ذخیره‌سازی) در حال ممیزی و تحقیق است.**
 - هیچ اصلاح اجرایی بر اساس این سند هنوز مجاز/انجام‌شده تلقی نمی‌شود، مگر اینکه کاربر جداگانه اجازه دهد.
 
 ## نقشه راه اصلی
@@ -39,8 +39,8 @@
 |---|---|---|---|
 | ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
 | ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | تکمیل‌شده ـ نقشه جریان ایستا |
-| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | قرارداد تفصیلی سه کنترلر، API بین ماژول‌ها، چرخه عمر و آزمون‌های regression | در حال انجام ـ معماری مصوب؛ قرارداد تفصیلی پیشنهادی آماده |
-| ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
+| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | قرارداد تفصیلی سه کنترلر، API بین ماژول‌ها، چرخه عمر و آزمون‌های regression | **تکمیل‌شده ـ قرارداد و آزمون‌ها با تأیید کاربر تصویب شد؛ اجرا نشده** |
+| ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | **در حال انجام ـ ممیزی ایستا و تحقیق رسمی؛ بدون تغییر اجرایی** |
 | ۵ | رابط کاربری و تعاملات آیفون | تجربه صحیح keyboard، viewport، safe area، لمس، پیمایش و حالت standalone | در انتظار |
 | ۶ | پیام‌ها، فوروارد، گروه‌ها و تماس‌ها | مسیرهای واحد و قابل آزمون، فهرست مخاطبان کامل، کنترل‌های تماس پایدار | در انتظار |
 | ۷ | ساخت، انتشار و کش | نسخه‌بندی هماهنگ assetها، نصب/به‌روزرسانی امن SW و انتشار قابل اعتماد | در انتظار |
@@ -127,7 +127,7 @@
 
 ## نقطه ادامه
 
-در ادامه، قرارداد تفصیلی سه کنترلر گام ۳ و معیارهای پذیرش آن را با کاربر نهایی کن. پس از تأیید طراحی تفصیلی، گام ۴ (احراز هویت و ذخیره‌سازی) را با ممیزی تازه کد، بررسی مستندات رسمی Supabase/WebKit و آزمون‌های لازم شروع کن. هیچ کد اجرایی یا تنظیمات backend بدون اجازه صریح جداگانه تغییر نکند.
+قرارداد تفصیلی گام ۳ و ماتریس آزمون‌ها با تأیید کاربر در 2026-12-11 تصویب شد؛ گام ۳ نهایی است. گام ۴ با ممیزی کد فعلی، بررسی مستندات رسمی Supabase/WebKit و طراحی آزمون‌های نشست و ذخیره‌سازی ادامه می‌یابد. هیچ کد اجرایی یا تنظیمات backend بدون اجازه صریح جداگانه تغییر نکند.
 
 
 ## نتایج تکمیلی بررسی معماری و تحقیق گام ۱ ـ 2026-12-11
@@ -788,7 +788,206 @@ flowchart TD
 ## وضعیت گام ۳ پس از طراحی تفصیلی
 
 - معماری B: تصویب‌شده توسط کاربر.
-- قرارداد state، sender API، recovery lifecycle، readiness و test matrix: **پیشنهاد تفصیلی آماده بررسی کاربر**.
-- پیاده‌سازی: انجام نشده و نیازمند اجازه صریح جداگانه است.
-- گام ۳ تا زمان تأیید قرارداد تفصیلی و سپس آماده‌شدن طرح آزمون، در وضعیت «در حال انجام» می‌ماند.
-- گام بعد از نهایی‌شدن گام ۳: گام ۴ ـ احراز هویت و ذخیره‌سازی.
+- قرارداد state، sender API، recovery lifecycle، readiness و test matrix: **تصویب‌شده توسط کاربر در 2026-12-11**.
+- گام ۳: **تکمیل‌شده از نظر طراحی و معیارهای آزمون**؛ پیاده‌سازی انجام نشده و همچنان نیازمند اجازه صریح جداگانه است.
+- گام بعد: گام ۴ ـ احراز هویت و ذخیره‌سازی؛ ممیزی و تحقیق آن آغاز شده است.
+
+
+---
+
+# گام ۴ ـ ممیزی احراز هویت و ذخیره‌سازی ـ 2026-12-11
+
+## ۴.۱ دامنه و وضعیت
+
+- وضعیت: **در حال انجام ـ ممیزی ایستا و تحقیق منابع رسمی**.
+- دامنه: چرخه ورود/ثبت‌نام/OAuth، بازیابی نشست پس از restart، refresh token، ذخیره‌سازی محلی، پاک‌سازی داده در logout، امنیت origin و رفتار Safari/Home Screen Web App.
+- محدودیت اجرا: فقط کد و تنظیمات خوانده شده‌اند. هیچ کد اجرایی، داده، policy، تنظیم Supabase یا مسیر انتشار تغییر نکرده است.
+- پروژه Supabase با شناسه `iemykhluluoymsbqpjsn` هنگام بررسی در وضعیت `ACTIVE_HEALTHY` بود.
+
+## ۴.۲ وضعیت واقعی کد روی main
+
+### پیکربندی Supabase Auth
+
+در `js/core.js`، client با یک storage key ثابت و این گزینه‌ها ساخته می‌شود:
+
+- `storageKey: "sb-iemykhluluoymsbqpjsn-auth-token"`
+- `storage: window.FarnazAuthStorage || window.localStorage`
+- `persistSession: true`
+- `autoRefreshToken: true`
+- `detectSessionInUrl: true`
+- `flowType: "pkce"`
+
+یک client سراسری ساخته و reuse می‌شود. بازیابی نشست در startup با `auth.getSession()` و timeout هجده‌ثانیه‌ای انجام می‌شود. برای جلوگیری از refresh هم‌زمان، `sessionRestorePromise` وجود دارد و کد صریحاً از retry موازی در حین refresh-token request پرهیز می‌کند. پس از یافتن session، `session.user` در `currentUser` قرار می‌گیرد و سپس profile، inbox و contacts بارگذاری می‌شوند.
+
+در `core.js` هیچ subscription به `auth.onAuthStateChange()` و هیچ handler برای eventهای `INITIAL_SESSION`، `SIGNED_IN`، `SIGNED_OUT` یا `TOKEN_REFRESHED` مشاهده نشد. این یک خلأ قابل بررسی در همگام نگه‌داشتن state رابط با چرخه عمر SDK است؛ به‌تنهایی اثبات نمی‌کند که علت خروج ناخواسته کاربر همین مورد باشد.
+
+### ذخیره‌سازی نشست سفارشی
+
+فایل `js/auth-storage.js` یک storage سفارشی cookie-first دارد:
+
+- نشست به قطعات ۲۸۰۰ نویسه‌ای تقسیم می‌شود؛ حداکثر ۱۶ قطعه.
+- cookieها با `Path=/`، `SameSite=Lax`، `Max-Age=31536000` و در HTTPS با `Secure` نوشته می‌شوند.
+- پس از نوشتن، مقدار از cookie دوباره خوانده و تطبیق داده می‌شود.
+- در صورت موفقیت cookie، مقدار در localStorage نیز mirror می‌شود.
+- اگر cookie قابل نوشتن نباشد، localStorage مسیر جایگزین است.
+- اگر cookie موجود باشد، در `getItem` بر localStorage اولویت دارد و مقدار آن به localStorage همگام می‌شود.
+- مهاجرت از localStorage قدیمی به cookie نیز وجود دارد.
+- diagnostics فقط وضعیت وجود/ساختار، تعداد قطعه‌ها، منبع انتخاب‌شده و زمان انقضا را گزارش می‌کند؛ خود token را چاپ نمی‌کند.
+
+نکته امنیتی: چون این storage از JavaScript و `document.cookie` استفاده می‌کند، این cookieها HttpOnly نیستند و کد JavaScript همان origin می‌تواند به آن‌ها دسترسی داشته باشد. مستندات Supabase می‌گویند HttpOnly برای برنامه‌ای که منطق اصلی آن در مرورگر اجرا می‌شود راه‌حل مستقیم نیست؛ برای آن به معماری server-only/BFF نیاز است. بنابراین افزودن ظاهری `HttpOnly` به این پیاده‌سازی ممکن نیست و نباید بدون تغییر معماری پیشنهاد شود.
+
+### رفتار PWA در iOS
+
+فایل manifest مقدار `display: standalone` دارد. مستندات WebKit و Apple تصریح می‌کنند:
+
+- Home Screen Web App در iOS، cookie و storage جدا از Safari دارد.
+- در iOS/iPadOS 17.2 به بعد، هنگام ساخت web app از طریق Add to Home Screen، cookieهای فعلی مرورگر به web app کپی می‌شوند.
+- localStorage و سایر انواع storage در زمان نصب کپی نمی‌شوند.
+- پس از نصب، دو محیط داده‌هایشان را به‌صورت زنده با یکدیگر share نمی‌کنند.
+
+نتیجه عملی برای HAN: اگر کاربر پس از نصب برنامه در Safari وارد حساب شود، نباید انتظار داشت نشست به‌صورت خودکار به نسخه Home Screen منتقل شود. اگر ورود در خود Home Screen Web App انجام شود، storage همان محیط باید نشست را برای اجرای بعدی حفظ کند. این تفاوت محیطی یک فرضیه مهم برای بررسی مشکل ورود مجدد است، اما هنوز علت مشکل مشاهده‌شده روی دستگاه کاربر اثبات نشده است.
+
+### داده‌های محلی و IndexedDB
+
+فایل `js/local-store.js` پایگاه `farnaz-local-v1` با نسخه ۴ را مدیریت می‌کند و storeهای زیر را دارد:
+
+- پیام‌های خصوصی و پیام‌های گروه/کانال
+- draftها
+- فایل‌های موقت
+- snapshotهای پروفایل/داده
+- private message outbox
+- عکس مخاطب
+
+کلیدهای داده‌ها عمدتاً با `userId::resourceId` ساخته می‌شوند. عملیات خواندن/نوشتن generation حساب را ثبت می‌کنند و `clearUser(userId)` با افزایش generation، عملیات قدیمی را بی‌اعتبار و رکوردهای همان حساب را از همه storeها پاک می‌کند. پیام خصوصی تا ۵۰ و پیام فضا تا ۲۰۰ رکورد نگه‌داری می‌شود؛ فایل موقت TTL دارد و عکس مخاطب به JPEG/PNG/WebP و حداکثر ۲ مگابایت محدود شده است.
+
+در `showGuest()` پاک‌سازی cache حساب قبلی به‌صورت async و best-effort آغاز می‌شود. در نتیجه logout عمداً داده‌های محلی همان حساب، از جمله draftها، outbox و cache پیام را هم پاک می‌کند. باید مشخص شود این سیاست برای outbox ارسال‌نشده و draftهای ارزشمند مطلوب است یا خیر؛ پاک‌سازی امنیتی و حفظ پیام‌های در صف باید با سیاست روشن تفکیک شوند.
+
+در `showUser()` درخواست `navigator.storage.persist()` فقط یک‌بار در عمر همان page context انجام می‌شود. مقدار true/false ذخیره یا به کاربر گزارش نمی‌شود و وضعیت قبلی `persisted()` نیز بررسی نمی‌شود. رد شدن درخواست به معنی شکست قطعی ذخیره‌سازی نیست، اما داده‌های IndexedDB در حالت best-effort ممکن است تحت فشار فضای دستگاه حذف شوند. باید خطاهای `QuotaExceededError`، خرابی DB و رد شدن persistence به‌صورت قابل تشخیص مدیریت شوند.
+
+### آزمون‌های فعلی
+
+`tests/auth-storage.test.mjs` چهار تست دارد:
+1. ذخیره cookie چندبخشی و بازیابی پس از پاک‌شدن localStorage.
+2. مهاجرت localStorage موجود به cookie.
+3. حذف cookieها و localStorage هنگام sign-out.
+4. درخواست persistent storage با mock.
+
+این تست‌ها مفیدند، اما شبیه‌سازی‌اند؛ محدودیت واقعی cookie، جدایی Safari از Home Screen، PKCE redirect واقعی، refresh token rotation و بازشدن دوباره PWA را آزمایش نمی‌کنند. در پوشه tests فعلی، فایل مستقل `local-store.test.mjs` مشاهده نشد.
+
+## ۴.۳ یافته‌های امنیتی و معماری مهم
+
+### یافته A ـ جدایی storage بین Safari و برنامه نصب‌شده
+
+**اطمینان: بالا؛ مبتنی بر مستندات رسمی WebKit و Apple.**
+
+کپی cookie فقط هنگام ایجاد Home Screen Web App انجام می‌شود؛ بعد از آن دو محیط جدا هستند. بنابراین مسیر تشخیص باید محیط دقیق ورود و اجرای مجدد را ثبت کند: Safari tab یا Home Screen standalone. از کاربر نباید خواسته شود cookie یا token را دستی کپی کند.
+
+### یافته B ـ اشتراک origin در GitHub Pages
+
+**اطمینان: بالا؛ نتیجه مستقیم مدل origin مرورگر و URL فعلی انتشار.**
+
+آدرس فعلی HAN از الگوی `https://kalaghkocholo.github.io/HAN/` استفاده می‌کند. path بخشی از origin نیست؛ بنابراین همه project pageهای روی `kalaghkocholo.github.io` از نظر origin مرورگر یک origin محسوب می‌شوند. `localStorage` و IndexedDB بین مسیرهای همان origin جدا نیستند و cookie فعلی نیز با `Path=/` در تمام مسیرهای همان host قابل مشاهده است.
+
+در صورت وجود هر صفحه/پروژه دیگر روی همین host، کد JavaScript آن صفحه می‌تواند به داده‌های origin-wide و cookieهای HAN دسترسی داشته باشد. این خطر به معنای مشاهده‌شدن token توسط شخص ثالث در حال حاضر نیست، اما مرز امنیتی مناسبی برای برنامه‌ای با نشست کاربر ایجاد نمی‌کند. راه‌حل قوی‌تر، انتقال HAN به origin مستقل (مثلاً دامنه یا زیردامنه اختصاصی) است. محدودکردن Path کوکی به `/HAN/` فقط دسترسی cookie را محدود می‌کند و مشکل اشتراک localStorage/IndexedDB را حل نمی‌کند.
+
+این موضوع باید پیش از تثبیت نهایی معماری auth بررسی و با اولویت بالا به کاربر ارائه شود؛ تغییر دامنه یا انتشار بدون اجازه انجام نمی‌شود.
+
+### یافته C ـ refresh token و eventهای چرخه عمر
+
+**اطمینان: بالا درباره رفتار Supabase؛ متوسط درباره اثر آن در HAN.**
+
+Supabase refresh token را چرخشی می‌کند؛ هر refresh token عموماً یک‌بار قابل استفاده است و reuse interval پیش‌فرض ۱۰ ثانیه برای برخی raceها در نظر گرفته شده است. auto refresh در مرورگر هنگام hidden شدن متوقف و پس از visible شدن از سر گرفته می‌شود. کد HAN از timeout طولانی و single-flight برای restore استفاده می‌کند که جهت درستی دارد.
+
+بااین‌حال نبود listener برای `onAuthStateChange` در core باید بررسی شود تا پس از `TOKEN_REFRESHED`، `SIGNED_OUT`، ورود OAuth و recovery، state برنامه و cleanup حساب با وضعیت SDK هم‌راستا بماند. هر listener آینده باید synchronous و بدون await کردن عملیات طولانی در callback باشد؛ side effectها باید خارج از callback و با جلوگیری از re-entry مدیریت شوند.
+
+### یافته D ـ اندازه و دامنه cookie نشست
+
+**اطمینان: بالا درباره پیاده‌سازی؛ نیازمند اندازه‌گیری runtime درباره اثر.**
+
+storage فعلی کل session object را در cookieهای script-readable ذخیره می‌کند و تا ۱۶ قطعه می‌پذیرد. چون cookie با `Path=/` تنظیم شده، برای درخواست‌های همان host ارسال می‌شود؛ این می‌تواند سربار header ایجاد کند و دامنه افشای cookie را از مسیر HAN فراتر ببرد. اندازه واقعی session و رفتار Safari باید اندازه‌گیری شود؛ هنوز شاهدی از overflow یا رد شدن cookie در دستگاه کاربر نداریم.
+
+### یافته E ـ هشدارهای امنیتی Supabase
+
+در بررسی read-only ابزار Security Advisor پروژه، موارد زیر گزارش شد:
+- محافظت در برابر رمزهای افشاشده/لو رفته غیرفعال است.
+- ۱۷ تابع `SECURITY DEFINER` در schema عمومی برای role احراز‌شده قابل اجرا گزارش شده‌اند.
+- یک جدول در schema خصوصی با RLS فعال و بدون policy گزارش شده است.
+
+این موارد به‌تنهایی اثبات آسیب‌پذیری نیستند؛ برخی RPCها ممکن است عمداً با `SECURITY DEFINER` طراحی شده باشند و جدول بدون policy نیز ممکن است فقط از مسیر تابع کنترل‌شده قابل دسترسی باشد. بااین‌حال باید owner، `search_path`، grantهای EXECUTE، اعتبارسنجی caller و کنترل دسترسی داخل هر تابع بررسی شود. هیچ تنظیمی در Supabase تغییر نکرده است.
+
+## ۴.۴ گزینه‌های معماری برای بررسی
+
+| گزینه | مزیت | محدودیت/ریسک | وضعیت |
+|---|---|---|---|
+| A ـ حفظ cookie-first فعلی و اصلاح جزئیات | سازگار با کپی cookie هنگام نصب iOS 17.2+؛ بدون تغییر بزرگ | cookie قابل دسترسی برای JS، cookie header حجیم، اشتراک origin فعلی | قابل بررسی؛ هنوز تصویب نشده |
+| B ـ localStorage به‌عنوان storage اصلی در PWA | الگوی ساده و رایج supabase-js؛ بدون ارسال cookie نشست در درخواست‌های host | login موجود در Safari هنگام نصب به PWA منتقل نمی‌شود مگر cookie اولیه موجود باشد؛ origin فعلی همچنان مشترک است | قابل بررسی؛ هنوز تصویب نشده |
+| C ـ origin مستقل برای HAN + storage مناسب PWA | جداسازی localStorage/IndexedDB/cookie از پروژه‌های دیگر؛ مرز امنیتی بهتر | نیازمند دامنه و تنظیم انتشار/redirect/OAuth و مهاجرت کنترل‌شده | **قوی‌ترین گزینه امنیتی؛ نیازمند بررسی امکان‌پذیری و تأیید کاربر** |
+| D ـ BFF/server-only با cookie امن HttpOnly | امکان نگهداری credential در سمت سرور و کاهش دسترسی مستقیم JS | تغییر بزرگ از برنامه استاتیک GitHub Pages؛ نیاز به backend/session proxy و هزینه نگهداری | فعلاً برای معماری فعلی بیش از حد سنگین |
+
+در این مرحله گزینه نهایی انتخاب نشده است. اصل پیشنهادی این است که ابتدا origin و رفتار واقعی PWA روشن شود؛ سپس درباره حفظ یا ساده‌سازی custom cookie storage تصمیم بگیریم. صرفاً برای رفع یک مشکل ورود، کل معماری auth بازنویسی نشود.
+
+## ۴.۵ طرح آزمون و معیار پذیرش گام ۴
+
+### آزمون نشست و ورود
+1. ورود در Home Screen Web App، بستن کامل برنامه و اجرای مجدد؛ نشست باید بازیابی شود.
+2. ورود در Safari پیش از نصب و سپس Add to Home Screen؛ رفتار کپی cookie روی iOS 17.2+ و نسخه‌های جدید ثبت شود.
+3. ورود در Safari پس از نصب PWA؛ عدم انتقال خودکار session به‌عنوان رفتار مورد انتظار بررسی شود.
+4. بازشدن PWA با شبکه قطع، سپس وصل‌شدن شبکه؛ UI نباید به‌اشتباه logout کند.
+5. نشست با access token منقضی؛ refresh خودکار فقط یک‌بار و بدون race انجام شود.
+6. قطع شبکه درست هنگام refresh و اجرای مجدد؛ stale refresh token باعث logout غیرضروری یا race نشود.
+7. OAuth/PKCE: بازگشت از redirect، code verifier و نشست پس از restart بررسی شود.
+8. logout محلی، logout از نشست‌های دیگر و حذف حساب؛ اثر هر کدام روی نشست فعلی و سایر دستگاه‌ها تفکیک شود.
+9. تغییر حساب سریع بعد از logout؛ داده و پاسخ async حساب قبلی نباید به حساب جدید نشت کند.
+10. دریافت eventهای INITIAL_SESSION، SIGNED_IN، TOKEN_REFRESHED، SIGNED_OUT و PASSWORD_RECOVERY و هم‌راستایی UI.
+
+### آزمون ذخیره‌سازی محلی
+1. بازکردن DB موجود نسخه ۴ و حفظ داده در مهاجرت نسخه بعدی.
+2. persistence از قبل granted، درخواست جدید granted و درخواست denied.
+3. quota exceeded، IndexedDB unavailable، blocked upgrade، versionchange و transaction abort.
+4. قطع ناگهانی برنامه هنگام نوشتن draft/outbox و بازیابی سازگار.
+5. logout در حضور outbox ارسال‌نشده؛ سیاست حفظ/پاک‌سازی صریح و قابل آزمون باشد.
+6. پاک‌سازی حساب و ورود فوری دوباره؛ هیچ داده قدیمی پس از cleanup برنگردد.
+7. کنترل اندازه، نوع و انقضای فایل‌های موقت و عکس مخاطب.
+8. تأیید اینکه هیچ token، password یا session JSON در console، startup report یا test output ثبت نمی‌شود.
+
+### گیت‌های پذیرش
+- تست‌های واحد storage و auth با Node test runner توسعه یابند.
+- تست‌های واقعی Safari و Home Screen روی iPhone جدا از CI انجام شوند.
+- diagnostics فقط metadata غیرمحرمانه ثبت کند.
+- وضعیت `persisted()`، `persist()` و `estimate()` قابل مشاهده باشد؛ شکست persistence به معنی از دست رفتن فوری داده تلقی نشود.
+- سیاست logout درباره draft/outbox/cache پیش از پیاده‌سازی تصویب شود.
+- هر تغییر کد یا Supabase فقط پس از اجازه صریح جداگانه انجام شود.
+
+## ۴.۶ منابع رسمی تحقیق گام ۴
+
+1. **Supabase — User Sessions**: چرخه access/refresh token، rotation، reuse detection، توقف/ادامه auto refresh در پس‌زمینه و تنظیمات lifetime.
+   - https://supabase.com/docs/guides/auth/sessions
+2. **Supabase — onAuthStateChange**: eventهای INITIAL_SESSION، SIGNED_IN، SIGNED_OUT، TOKEN_REFRESHED و PASSWORD_RECOVERY.
+   - https://supabase.com/docs/reference/javascript/auth-onauthstatechange
+3. **Supabase — getSession**: خواندن session از storage و تفاوت آن با اعتبارسنجی هویت.
+   - https://supabase.com/docs/reference/javascript/auth-getsession
+4. **Supabase — getUser**: دریافت user تأییدشده از Auth server.
+   - https://supabase.com/docs/reference/javascript/auth-getuser
+5. **Supabase — Advanced SSR Auth Guide**: محدودیت HttpOnly برای برنامه‌های client-side، refresh token rotation و مدیریت cookie.
+   - https://supabase.com/docs/guides/auth/server-side/advanced-guide
+6. **WebKit — Safari 17.2**: کپی‌شدن cookie هنگام Add to Home Screen و عدم کپی localStorage/سایر داده‌ها.
+   - https://webkit.org/blog/14787/webkit-features-in-safari-17-2/
+7. **Apple — WWDC23 What’s new in web apps**: جدایی cookie و storage برنامه Home Screen از مرورگر.
+   - https://developer.apple.com/videos/play/wwdc2023/10120/
+8. **WebKit — Updates to Storage Policy**: quota، estimate، persisted و persist و heuristicهای اعطای persistent storage.
+   - https://webkit.org/blog/14403/updates-to-storage-policy/
+9. **MDN — Storage quotas and eviction criteria**: best-effort در برابر persistent و معیارهای حذف داده.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria
+10. **MDN — Same-origin policy**: جداسازی Web Storage/IndexedDB بر اساس origin، نه path.
+    - https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy
+11. **GitHub Docs — What is GitHub Pages?**: الگوی URL برای user site و project site.
+    - https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages
+
+## ۴.۷ نقطه ادامه
+
+1. تکمیل ممیزی مسیرهای sign-in/sign-up/OAuth/password recovery و بررسی تمام نقاطی که `showGuest`، `showUser` و `restoreSavedSession` فراخوانی می‌شوند.
+2. بررسی دقیق version و رفتار داخلی Supabase SDK همراه با قرارداد storage سفارشی و PKCE.
+3. بررسی بدنه و grantهای ۱۷ تابع SECURITY DEFINER و وضعیت RLS مرتبط، بدون تغییر.
+4. تعیین تکلیف سیاست logout برای draft و outbox ارسال‌نشده.
+5. ارائه طرح نهایی گام ۴ و درخواست تأیید کاربر پیش از هر تغییر اجرایی.
+
