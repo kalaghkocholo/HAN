@@ -99,6 +99,7 @@ function harness(options = {}) {
     String,
     JSON,
     Error,
+    setTimeout,
   };
   vm.createContext(sandbox);
   vm.runInContext(productionOutbox + "\nglobalThis.__flush=flushPrivateOutbox;", sandbox);
@@ -125,17 +126,33 @@ test("an interrupted attachment upload keeps the record and retries with the sam
   let attempts = 0;
   app.setUpload(async path => {
     attempts += 1;
-    if (attempts === 1) return { error: Object.assign(new Error("network interrupted"), { statusCode: "503" }) };
+    if (attempts <= 3) return { error: Object.assign(new Error("network interrupted"), { statusCode: "503" }) };
     return { error: null };
   });
   await app.flush();
   assert.equal(app.records.length, 1);
   assert.equal(app.database.length, 0);
+  assert.equal(app.events.filter(event => event[0] === "upload").length, 3);
   await app.flush();
   assert.equal(app.records.length, 0);
   assert.equal(app.database.length, 1);
   assert.equal(app.database[0].attachment_path, "user-a/file-1.webm");
-  assert.equal(app.events.filter(event => event[0] === "upload").length, 2);
+  assert.equal(app.events.filter(event => event[0] === "upload").length, 4);
+});
+
+test("a permanent attachment error keeps that file queued but does not block later text messages", async () => {
+  const file = new Blob(["voice-data"], { type: "audio/webm" });
+  const app = harness({
+    records: [
+      makeRecord("voice-bad", { file, attachment_name: "voice.webm", attachment_mime: "audio/webm", attachment_size: file.size, message_type: "file" }),
+      makeRecord("text-after-voice", { body: "next message", createdAt: 1001 })
+    ]
+  });
+  app.setUpload(async () => ({ error: Object.assign(new Error("mime type not allowed"), { statusCode: "400" }) }));
+  await app.flush();
+  assert.deepEqual(app.records.map(record => record.id), ["voice-bad"]);
+  assert.deepEqual(app.database.map(row => row.id), ["text-after-voice"]);
+  assert.equal(app.events.filter(event => event[0] === "insert").length, 1);
 });
 
 test("a stored attachment conflict after a prior successful upload is safe to reconcile", async () => {
@@ -144,7 +161,7 @@ test("a stored attachment conflict after a prior successful upload is safe to re
   let uploads = 0;
   app.setUpload(async () => {
     uploads += 1;
-    return uploads === 1
+    return uploads <= 3
       ? { error: Object.assign(new Error("database interrupted before message insert"), { statusCode: "503" }) }
       : { error: Object.assign(new Error("already exists"), { statusCode: "409" }) };
   });
@@ -157,7 +174,7 @@ test("a stored attachment conflict after a prior successful upload is safe to re
     return { data: app.database.at(-1), error: null };
   });
   await app.flush();
-  assert.equal(uploads, 2);
+  assert.equal(uploads, 5);
   assert.equal(app.database.length, 1);
   assert.equal(app.records.length, 0);
 });
