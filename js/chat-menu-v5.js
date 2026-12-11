@@ -663,7 +663,8 @@ function showForwardRecipientPicker(ids,profiles,messages){
   search.addEventListener("input",render);heading.append(title,close);panel.append(heading,search,list);overlay.append(panel);document.body.append(overlay);document.addEventListener("keydown",onKey);render();
 }
 async function sendForwardedMessages(messages,receiverId){
-  const client=getClient(),uploadedPaths=[];
+  const client=getClient();
+  let unlinkedUploadPath=null;
   try{
     for(const m of messages){
       let path=null;
@@ -673,13 +674,18 @@ async function sendForwardedMessages(messages,receiverId){
         const ext=(m.attachment_name||"photo").split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"")||"img";
         path=currentUser.id+"/"+crypto.randomUUID()+"."+ext;
         const {error:uploadError}=await client.storage.from("chat-attachments").upload(path,blobData,{contentType:m.attachment_mime||blobData.type||"application/octet-stream",upsert:false});
-        if(uploadError)throw uploadError;uploadedPaths.push(path);
+        if(uploadError)throw uploadError;
+        unlinkedUploadPath=path;
       }
       const {error:sendError}=await client.from("messages").insert({sender_id:currentUser.id,receiver_id:receiverId,body:m.body||null,message_type:m.message_type||"text",attachment_path:path,attachment_name:m.attachment_name,attachment_mime:m.attachment_mime,attachment_size:m.attachment_size});
       if(sendError)throw sendError;
+      unlinkedUploadPath=null;
     }
     exitMessageSelection();alert(english?"Messages forwarded.":"پیام‌ها فوروارد شدند.");
-  }catch(error){if(uploadedPaths.length)await client.storage.from("chat-attachments").remove(uploadedPaths);throw error;}
+  }catch(error){
+    if(unlinkedUploadPath)await client.storage.from("chat-attachments").remove([unlinkedUploadPath]);
+    throw error;
+  }
 }
 let messageSubscriptionSetupPromise=null,messageSubscriptionUserId=null;
 async function subscribeToMessages(){
