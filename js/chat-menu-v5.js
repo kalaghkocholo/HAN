@@ -913,6 +913,19 @@ function isPrivateOutboxTransientError(error){
     status===408||status===425||status===429||status>=500||
     /network|fetch failed|failed to fetch|timeout|timed out|temporar|connection reset|connection closed|load failed|offline|gateway|too many requests|network_offline/.test(message);
 }
+async function readPrivateOutboxFileBytes(file){
+  if(file&&typeof file.byteLength==="number"&&typeof file.arrayBuffer!=="function")return file;
+  if(file&&typeof file.arrayBuffer==="function")return await file.arrayBuffer();
+  if(typeof FileReader!=="undefined"&&file){
+    return await new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=()=>reject(reader.error||new Error("Could not read attachment bytes"));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+  throw new Error(english?"This attachment cannot be read on this device.":"خواندن دادهٔ این پیوست در این دستگاه ممکن نیست.");
+}
 async function uploadPrivateOutboxAttachment(client,path,file,contentType){
   let lastError=null;
   for(let attempt=1;attempt<=3;attempt++){
@@ -976,8 +989,11 @@ async function flushPrivateOutbox(){
           const safeName=(record.attachment_name||"attachment").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-120)||"attachment";
           const ext=(safeName.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"")||"bin";
           attachmentPath=userId+"/"+record.id+"."+ext;
+          const fileBytes=await readPrivateOutboxFileBytes(record.file);
+          if(!fileBytes||!fileBytes.byteLength)
+            throw new Error(english?"The saved attachment has no readable content. Record or choose it again.":"دادهٔ پیوست ذخیره‌شده خالی است؛ لطفاً ویس را دوباره ضبط یا فایل را دوباره انتخاب کن.");
           const upload=await uploadPrivateOutboxAttachment(
-            client,attachmentPath,record.file,record.attachment_mime||record.file.type||"application/octet-stream"
+            client,attachmentPath,fileBytes,record.attachment_mime||record.file?.type||"application/octet-stream"
           );
           if(upload.error)throw upload.error;
         }
@@ -1085,6 +1101,14 @@ async function sendMessage(event){
     attachment_last_modified:file?.lastModified||0,file:file||null,reply_to_id:replyTarget?.id||null,createdAt:Date.now()};
   button.disabled=true;
   try{
+    if(file){
+      const fileBytes=await readPrivateOutboxFileBytes(file);
+      if(!fileBytes||!fileBytes.byteLength)
+        throw new Error(english?"The selected attachment is empty. Choose or record it again.":"فایل انتخاب‌شده خالی است؛ لطفاً دوباره انتخاب یا ضبط کن.");
+      // Store raw bytes in IndexedDB instead of a File object. This avoids
+      // Safari/WebKit File structured-clone edge cases in durable outbox reads.
+      record.file=fileBytes;
+    }
     const saved=await window.FarnazLocalStore?.enqueueOutbox(record);
     if(!saved)throw new Error(english?"Could not save this message safely on this device. Keep it in the composer and try again.":"ذخیرهٔ مطمئن پیام روی این دستگاه انجام نشد؛ متن را در کادر نگه دار و دوباره تلاش کن.");
     if(String(currentUser?.id||"")!==senderId||String(currentChatUser?.user_id||"")!==receiverId)return;
