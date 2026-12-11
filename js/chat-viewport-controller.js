@@ -17,8 +17,12 @@
     const visual=positive(win.visualViewport?.height);
     const inner=positive(win.innerHeight);
     const documentHeight=positive(root.clientHeight);
-    const values=[visual,inner,documentHeight].filter(Boolean);
-    return {visibleHeight:Math.max(1,Math.min(...values)),layoutHeight:Math.max(1,...values)};
+    // On iOS the visual viewport is the area that remains above the software
+    // keyboard. Prefer it directly: taking the minimum of all three metrics can
+    // accidentally use a stale/smaller layout measurement and move the composer.
+    const visibleHeight=visual||inner||documentHeight||1;
+    const layoutHeight=Math.max(1,inner||0,documentHeight||0,visual||0);
+    return {visibleHeight,layoutHeight};
   }
   function activeChat(){
     return body.classList.contains("chat-mode")||body.classList.contains("spaces-chat-mode");
