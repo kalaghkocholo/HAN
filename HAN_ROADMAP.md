@@ -1100,3 +1100,117 @@ storage فعلی کل session object را در cookieهای script-readable ذخ
 - Supabase Password security و leaked password protection: https://supabase.com/docs/guides/auth/password-security
 - WebKit Safari 17.2 و جدایی storage بین Safari و Home Screen: https://webkit.org/blog/14787/webkit-features-in-safari-17-2/
 
+
+
+## ۴.۸ ممیزی تکمیلی کد، توابع و RLS ـ 2026-12-11
+
+### یافتهٔ بحرانی در بازیابی نشست (کد کلاینت)
+
+**شدت: بحرانی برای عملکرد ورود مجدد؛ اطمینان استاتیک: بسیار بالا؛ تأیید runtime روی iPhone: هنوز انجام نشده است.**
+
+در `js/core.js`، تابع `restoreSavedSessionAttempt()` دو بار `isAuthRecoveryCallback()` را فراخوانی می‌کند:
+1. وقتی `getSession()` هیچ sessionای برنمی‌گرداند.
+2. وقتی session معتبر از storage بازیابی شده است، پیش از ورود به برنامه.
+
+جست‌وجوی سراسری مخزن `main` برای `isAuthRecoveryCallback` هیچ تعریف/پیاده‌سازی‌ای پیدا نکرد؛ در `core.js` فقط همین دو فراخوانی وجود دارد. در `index.html`، `auth-storage.js`، `local-store.js` و SDK محلی نیز تعریف آن دیده نشد.
+
+در نتیجه، با توجه به اینکه این فراخوانی داخل `try` بازیابی نشست است، هر دو مسیر به `ReferenceError` می‌رسند و وارد `catch` می‌شوند. در مسیر session معتبر، catch رابط را به حالت guest برمی‌گرداند و صفحه ورود/ثبت‌نام را باز می‌کند. نشست ذخیره‌شده لزوماً پاک نمی‌شود؛ پاک‌سازی محلی فقط برای خطاهایی انجام می‌شود که با الگوی refresh-token منطبق باشند. این رفتار می‌تواند دقیقاً توضیح دهد چرا کاربر پس از بستن و اجرای مجدد HAN دوباره صفحه ورود را می‌بیند، حتی اگر cookie/localStorage نشست هنوز موجود باشد.
+
+همین فراخوانیِ تعریف‌نشده پیش از تشخیص حالت بازیابی رمز نیز قرار دارد؛ بنابراین مسیر recovery ممکن است پیش از نمایش فرم رمز جدید هم به catch برود.
+
+این نقص هنوز با اجرای واقعی iPhone تأیید نشده، اما از نظر استاتیک یک خطای قطعی در مسیر کنترل است و باید پیش از هر تغییر معماری storage در اولویت اصلاح قرار گیرد. اصلاح محتمل: تعریف صریح helper بر پایه query marker مورد استفاده در `getAuthRecoveryRedirectUrl()` یا بررسی مستقیم و تست‌شدهٔ URL. پیاده‌سازی/تغییر کد هنوز انجام نشده و نیازمند اجازهٔ جداگانه است.
+
+### پوشش تستی‌ای که این خطا را از دست داده است
+
+- `tests/auth-storage.test.mjs` فقط چهار سناریوی storage را با mock آزمایش می‌کند؛ بازیابی نشست واقعی `restoreSavedSessionAttempt` را اجرا نمی‌کند.
+- `scripts/validate.mjs` وجود فایل‌ها، assetها و چند قرارداد string-based را بررسی می‌کند، اما تحلیلگر referenceهای سراسری تعریف‌نشده نیست؛ بنابراین این فراخوانی حل‌نشده از validate عبور می‌کند.
+- `package.json` تست‌ها را با Node test runner اجرا می‌کند و lint/type-check یا تست integration مرورگر در اسکریپت check تعریف نشده است.
+- تست‌های لازم: no-session boot، valid-session boot، recovery callback، OAuth PKCE return، و اطمینان از اینکه ReferenceError در startup هرگز UI را به guest برنمی‌گرداند.
+
+### چرخه eventهای Auth و redirect
+
+- در `core.js`، subscription به `auth.onAuthStateChange()` پیدا نشد.
+- SDK محلی خودش auto-initialize می‌شود و `detectSessionInUrl:true` برای تشخیص redirect فعال است؛ ولی مستندات فعلی Supabase توصیه می‌کنند برای دریافت eventهای sign-in و post-redirect از `onAuthStateChange` استفاده شود.
+- نبود listener به‌تنهایی علت اثبات‌شدهٔ مشکل ورود مجدد نیست؛ ابتدا باید خطای helper رفع و سپس همگام‌سازی UI برای `INITIAL_SESSION`, `SIGNED_IN`, `SIGNED_OUT`, `TOKEN_REFRESHED`, `PASSWORD_RECOVERY` با guardهای ضد re-entry طراحی شود. callback نباید عملیات async طولانی را مستقیماً await کند.
+- redirect URL به‌صورت پویا از origin/path جاری ساخته می‌شود؛ برای GitHub Pages مسیر `/HAN/` حفظ می‌شود و recovery marker به‌صورت query `auth=recovery` افزوده می‌شود. فهرست مجاز redirect در تنظیمات Auth از ابزار read-only موجود قابل مشاهده نبود و باید در Dashboard بررسی شود.
+
+### نسخه SDK
+
+- نسخهٔ vendored و pinned در `js/supabase-sdk-version.txt`: **2.118.0**.
+- release فعلی مشاهده‌شده در مخزن رسمی Supabase JS: **2.120.0 (2026-11-30)**.
+- اصلاح race بین tabها در refresh که در 2.117.1 اضافه شده، در نسخه 2.118.0 فعلی وجود دارد. releaseهای 2.119 و 2.120 در changelog بررسی‌شده تغییر مرتبط مستقیمی در Auth storage/session نشان نمی‌دهند.
+- نتیجه: ارتقای SDK در حال حاضر علت اصلی محتمل نیست و نباید به‌جای رفع خطای helper، صرفاً برای امتحان نسخه را عوض کرد. ارتقا فقط با آزمون regression و تغییر نسخه/فایل SDK/lock و license در یک کار مستقل انجام شود.
+
+### بازبینی ۱۷ تابع عمومی SECURITY DEFINER
+
+تمام ۱۷ تابع public که برای `authenticated` قابل اجرا هستند، متن کامل‌شان از catalog خوانده شد:
+- مالک همه `postgres` و `search_path` همه خالی است.
+- هیچ‌کدام برای `anon` مجوز EXECUTE ندارند.
+- هر ۱۷ تابع، هویت `auth.uid()` و کنترل `private.farnaz_has_active_auth_session()` را به‌کار می‌برند. این helper شناسهٔ session را از claim استاندارد `session_id` می‌خواند و وجود آن را در `auth.sessions` با user_id و `not_after` تطبیق می‌دهد.
+- جست‌وجوی کاربر با ایمیل/شماره تلفن از یک شمارندهٔ مشترک برای هر کاربر استفاده می‌کند: حداکثر ۲۰ درخواست در پنجرهٔ ۱۰ دقیقه‌ای؛ شماره تلفن در پاسخ این RPCها عمداً null است. با وجود rate limit، امکان تشخیص وجود حساب از مسیر جست‌وجوی مخاطب همچنان باید در سیاست حریم خصوصی پذیرفته/محدود شود.
+- توابع پروفایل، اطلاعات را فقط برای مخاطب/گفتگوی قبلی/عضویت مشترک برمی‌گردانند و شماره تلفن را فقط با `show_phone=true` و رابطهٔ مخاطب آشکار می‌کنند. در بدنهٔ این getterها شرط صریحی برای blocked pair مشاهده نشد؛ باید تصمیم محصول روشن کند که مسدودسازی باید دسترسی به نام/عکس/درباره را هم قطع کند یا فقط پیام/حضور را.
+- `get_farnaz_presence_status` تنظیمات visibility و blocked pair را در محاسبهٔ وضعیت حضور رعایت می‌کند.
+- `get_space_member_profiles` برای گروه‌ها `member_list_visibility` را بررسی می‌کند و در حالت managers فقط مدیر را مجاز می‌داند.
+- `join_space_by_invite` session فعال، کد حداقل ۶ نویسه و نوع group/channel را بررسی می‌کند. کد در کلاینت از ۱۶ رقم hex مبتنی بر `crypto.randomUUID()` ساخته می‌شود (حدود ۶۴ بیت فضای کد) و unique index دارد؛ RPC rate limit اختصاصی ندارد. با این entropy، brute force آنلاین ساده نیست، اما rate limit همچنان hardening مفید است.
+- `start_farnaz_call` تماس را به مخاطب ذخیره‌شده محدود می‌کند، blocked pair را رد می‌کند و برای ایجاد تماس هم‌زمان از advisory lock استفاده می‌کند.
+- توابع انتخاب حساب مخاطب، sync دفترچه تلفن، تغییر نقش و انتقال مالکیت، user/session و رابطه/نقش مورد انتظار را بررسی می‌کنند.
+
+### توابع کمکی schema خصوصی و مجوز پیش‌فرض
+
+در schema `private`:
+- `authenticated` مجوز USAGE دارد؛ `anon` ندارد.
+- چند تابع کمکی شامل `can_manage_space`, `can_post_space`, `can_read_space`, `is_space_creator`, `is_space_member`, `is_space_owner` و تابع trigger `prepare_space_message` مجوز EXECUTE از `PUBLIC` دارند یا ACL خالی دارند که در PostgreSQL به مجوز پیش‌فرض PUBLIC منتهی می‌شود.
+- این توابع `search_path` خالی دارند و helperهای Boolean عمدتاً فقط وضعیت عضویت/توانایی کاربر جاری را با `auth.uid()` می‌سنجند؛ `prepare_space_message` تابع trigger است.
+- چون `anon` روی schema خصوصی USAGE ندارد، فراخوانی مستقیم ناشناس از این مسیر مجاز نیست. بااین‌حال چون `authenticated` روی schema USAGE دارد، باید تنظیم دقیق Supabase Data API → Exposed schemas بررسی شود. مقدار `pgrst.db_schemas` از SQL session قابل خواندن نبود؛ بنابراین در این ممیزی ثابت نشد که `private` در فهرست exposed هست یا نیست.
+- اگر `private` exposed باشد، این مجوزهای PUBLIC باید محدود شوند: revoke از PUBLIC و grant صریح فقط به نقش/تابع لازم؛ تابع trigger باید trigger-only بماند. هیچ grant یا schema setting تغییر نکرده است.
+
+### بازبینی RLS و مجوز جدول‌ها
+
+- در catalog، **۱۹ جدول public** بررسی‌شده همگی RLS فعال دارند.
+- هیچ‌یک از این جدول‌ها برای `anon` مجوز SELECT/INSERT/UPDATE/DELETE ندارند؛ مجوزهای `authenticated` تحت policyهای RLS هستند.
+- `private.farnaz_user_search_limits`: RLS فعال، بدون policy و بدون مجوز مستقیم table برای anon/authenticated؛ این الگو با دسترسی از طریق تابع SECURITY DEFINER سازگار است.
+- `private.farnaz_presence_sessions`: RLS خاموش است، اما هیچ مجوز مستقیم table برای anon/authenticated مشاهده نشد؛ دسترسی مورد انتظار از طریق helperهای SECURITY DEFINER است.
+- `space_message_reactions` دارای policyهای RLS است، اما مجوز table برای authenticated در catalog false است؛ باید مشخص شود این قابلیت عمداً غیرفعال است یا policyهای بدون grant باقی مانده‌اند.
+- این بررسی metadata و policy definitionهاست؛ آزمون نفوذ end-to-end با دو حساب واقعی اجرا نشده است.
+
+### وضعیت دقیق داده‌های محلی و logout
+
+- `showGuest()` برای حساب قبلی `FarnazLocalStore.clearUser(userId)` را async اجرا می‌کند.
+- `clearUser` همه storeهای همان حساب را پاک می‌کند: پیام‌ها، draftها، فایل موقت، snapshot، پیام‌های فضا، outbox و عکس مخاطب.
+- پس از logout، draftها و پیام‌های ارسال‌نشدهٔ outbox هم حذف می‌شوند؛ این رفتار فعلی کد است، نه الزام Supabase. باید تصمیم محصول درباره حفظ draftها در logout و حذف امن outbox ارسال‌نشده روشن شود.
+- درخواست persistence دو مسیر دارد: `FarnazBoot` از `FarnazAuthStorage.requestPersistence()` و `showUser` از `FarnazLocalStore.requestPersistentStorage()`. هر دو ممکن است `navigator.storage.persist()` را فراخوانی کنند؛ نتیجه به شکل پایدار در diagnostics کاربر نمایش داده نمی‌شود.
+- `auth-storage.js` session را cookie-first نگه می‌دارد، localStorage را mirror/fallback می‌کند، cookie را با `Path=/` و عمر یک‌ساله می‌نویسد و diagnostics آن فقط metadata است، نه token. به‌علت دسترسی JavaScript، این cookie HttpOnly نیست؛ برای یک SPA کاملاً client-side این به‌خودی‌خود نقص پیاده‌سازی نیست، ولی جداسازی origin را مهم‌تر می‌کند.
+
+## ۴.۹ جمع‌بندی ریسک‌ها و کارهای باقی‌مانده
+
+| موضوع | ارزیابی | اقدام پیشنهادی (فعلاً اجرا نشده) |
+|---|---|---|
+| helper تعریف‌نشده در restore | **نقص قطعی استاتیک و اولویت بحرانی** | تعریف/جایگزینی helper و تست startup/recovery |
+| جدایی Safari و Home Screen storage | رفتار مستند iOS؛ اثر روی HAN وابسته به مسیر نصب/ورود | آزمون واقعی در Safari و standalone |
+| GitHub Pages shared origin و cookie Path=/ | ریسک مرزبندی امنیتی بالا | بررسی origin اختصاصی HAN |
+| onAuthStateChange غایب | خلأ هماهنگی lifecycle؛ علت قطعی restart نیست | طراحی subscription و تست eventها |
+| private schema grants | ریسک مشروط به Exposed schemas | بررسی Dashboard و hardening grantها در صورت نیاز |
+| ۱۷ public SECURITY DEFINER | هشدار Advisor؛ همه نیازمند auth/session و کنترل نقش/رابطه | حفظ موارد لازم، بازبینی privacy و grant |
+| logout cache purge | رفتار قطعی؛ حذف draft/outbox | تصمیم محصول قبل از تغییر |
+| leaked password protection خاموش | هشدار امنیتی Advisor | فعال‌سازی پس از بررسی اثر و تأیید کاربر |
+| SDK 2.118.0 در برابر 2.120.0 | دو نسخه عقب‌تر؛ بدون fix مرتبط Auth در releaseهای میانی بررسی‌شده | ارتقا اولویت فوری ندارد |
+
+## ۴.۱۰ ادامهٔ کار
+
+1. **اولویت اول:** آماده‌سازی patch پیشنهادی برای خطای `isAuthRecoveryCallback` و تست‌های startup/recovery؛ تا زمان اجازهٔ صریح، هیچ کد اجرایی تغییر نمی‌کند.
+2. از کاربر/داشبورد تأیید شود `private` در Exposed schemas وجود دارد یا خیر؛ ابزار فعلی این تنظیم را نشان نمی‌دهد.
+3. redirect allowlist و وضعیت leaked password protection در Auth Dashboard بازبینی شود؛ تنظیمی تغییر نکند.
+4. تصمیم درباره نگه‌داری یا حذف draft/outbox هنگام logout اخذ شود.
+5. طرح origin اختصاصی HAN و اثر آن بر OAuth redirect، GitHub Pages و PWA آماده شود.
+6. پس از تأیید طراحی و اجازهٔ جداگانه، patch حداقلی در `main`، تست Node/CI و سپس آزمون Safari PWA روی iPhone انجام شود.
+
+### منابع تکمیلی گام ۴
+
+- Supabase JS initialize و تشخیص redirect: https://supabase.com/docs/reference/javascript/auth-initialize
+- Supabase JS onAuthStateChange: https://supabase.com/docs/reference/javascript/auth-onauthstatechange
+- Supabase JS changelog: https://github.com/supabase/supabase-js/blob/master/packages/core/supabase-js/CHANGELOG.md
+- Supabase JS release 2.120.0: https://github.com/supabase/supabase-js/releases/tag/v2.120.0
+- Supabase leaked password protection: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection
+- Supabase database linter 0029: https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
+- Supabase securing the Data API: https://supabase.com/docs/guides/api/securing-your-api
+- Supabase sessions: https://supabase.com/docs/guides/auth/sessions
