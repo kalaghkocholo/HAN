@@ -1247,13 +1247,21 @@ storage فعلی کل session object را در cookieهای script-readable ذخ
 ### وضعیت اعتبارسنجی
 
 - تغییر فایل‌ها از GitHub تأیید شده است.
-- اجرای محلی `npm test`, `npm run validate` و `npm run build` در این محیط انجام نشده است.
-- اجرای workflow برای commitهای بالا هنوز تأیید نشده است؛ نتیجهٔ سبز CI یا deploy اعلام نمی‌شود.
+- workflow رسمی GitHub Actions برای commit `d80baf96fb61fee09f86057ea4f85e126cd78b5b` با نتیجهٔ **success** پایان یافت (run #486). این اجرا syntax check، ساختار، تست‌های انتخاب‌شده، type-check و build را گذراند؛ اما هنوز تست جدید auth-recovery در workflow فراخوانی نمی‌شد.
+- برای رفع همین خلأ، workflow به‌روزرسانی شد تا `tests/auth-recovery.test.mjs` نیز در مرحلهٔ تست اجرا شود؛ commit تنظیم CI: `6fac14cd73eeb0b56d60ee21500cdf51073eac9d`.
+- اجرای محلی `npm test` در این محیط ممکن نشد؛ اتصال شبکهٔ محیط اجرا به GitHub برقرار نبود. نتیجهٔ اجرای جدید CI پس از افزودن تست باید جداگانه بررسی شود.
 - آزمون واقعی Safari و PWA نصب‌شده روی iPhone انجام نشده است.
 
 ### ادامهٔ کار
 
-1. اجرای کامل `npm test`, `npm run validate` و `npm run build` در CI یا محیط Node هم‌نسخه با پروژه.
+1. تأیید نتیجهٔ اجرای CI جدید که اکنون تست `auth-recovery` را هم اجرا می‌کند.
 2. بررسی startup با session معتبر، بدون session و recovery callback در مرورگر.
 3. آزمایش روی Safari و نسخهٔ Add to Home Screen آیفون؛ بستن کامل برنامه و اجرای دوباره، refresh token و تکمیل تغییر رمز.
 4. فقط پس از مشاهدهٔ نتیجهٔ دستگاه، علت باقی‌ماندهٔ ورود مجدد بررسی شود؛ این patch به‌تنهایی تضمین نمی‌کند تمام مشکلات ماندگاری نشست حل شده‌اند.
+
+
+### تکمیل پوشش CI ـ 2026-12-11
+
+- `.github/workflows/validate.yml` اکنون آزمون `tests/auth-recovery.test.mjs` را در کنار آزمون‌های storage و service worker اجرا می‌کند.
+- این تغییر صرفاً پوشش آزمون است و رفتار برنامه یا تنظیمات انتشار را تغییر نمی‌دهد.
+- Commit تنظیم CI: `6fac14cd73eeb0b56d60ee21500cdf51073eac9d`.
