@@ -38,7 +38,7 @@
 | گام | عنوان | خروجی مورد انتظار | وضعیت |
 |---|---|---|---|
 | ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
-| ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | در انتظار |
+| ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | در حال انجام |
 | ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در انتظار |
 | ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
 | ۵ | رابط کاربری و تعاملات آیفون | تجربه صحیح keyboard، viewport، safe area، لمس، پیمایش و حالت standalone | در انتظار |
@@ -281,3 +281,181 @@
 - گام ۱ برای **شناخت ساختاری و ایستا** تکمیل شد. آزمون روی دستگاه واقعی و مشاهده runtime در گام ۱۰ انجام خواهد شد و جزو ادعاهای تکمیل گام ۱ نیست.
 - هیچ کد اجرایی، تنظیمات Supabase، workflow یا تنظیمات انتشار تغییر نکرده است؛ فقط این سند مستندات به‌روزرسانی شده است.
 - **گام بعد: گام ۲ ـ ترسیم جریان اجرای برنامه و جریان‌های کاربر**؛ شامل نمودار startup، restore session، ورود/خروج، private/group/channel، ارسال/forward، تماس، قطع و وصل شبکه و به‌روزرسانی PWA.
+
+
+# گام ۲ ـ نقشه اجرای برنامه و جریان‌های اصلی
+
+## ۲.۱ جریان Startup و بارگذاری
+
+```mermaid
+flowchart TD
+ A[index.html parsed] --> B[local-store.js + auth-storage.js]
+ B --> C[Set LiveKit pilot flag + startup diagnostics]
+ C --> D[Load Supabase SDK]
+ D -->|SDK ready| E[Load core.js]
+ E --> F[Load feature scripts sequentially]
+ F --> G[viewport / private model / private hub]
+ G --> H[chat-menu / spaces / calls]
+ H --> I{LiveKit pilot enabled?}
+ I -->|Yes| J[Load LiveKit modules]
+ I -->|No| K[Skip LiveKit modules]
+ J --> L[FarnazBoot]
+ K --> L
+ L --> M[Request persistent storage]
+ M --> N[restoreSavedSession]
+ N --> O{getSession result}
+ O -->|No session| P[Guest / signup screen]
+ O -->|Recovery callback| Q[Password recovery UI]
+ O -->|Valid session| R[Set currentUser]
+ R --> S[Dispatch farnaz-auth-user]
+ S --> T[Load profile independently]
+ R --> U[Subscribe private inbox]
+ U --> V[Refresh inbox + contacts]
+ V --> W[Connected app]
+```
+
+**نکته‌های اجرایی ثبت‌شده:**
+- `local-store.js` و `auth-storage.js` پیش از loader و core به‌صورت مستقیم در HTML بارگذاری می‌شوند.
+- Supabase SDK باید قبل از core آماده شود؛ core سپس به‌ترتیب feature modules را دریافت می‌کند.
+- `FarnazBoot` فقط پس از پایان زنجیره feature scripts فراخوانی می‌شود؛ هدف این است که event listenerهای spaces/calls پیش از dispatch رویداد احراز هویت نصب شده باشند.
+- restore نشست از `getSession()` با timeout هجده ثانیه و retry محدود برای خطاهای گذرا استفاده می‌کند.
+- در restore و ورود دستی، `currentUser` قبل از بارگذاری profile/inbox تنظیم می‌شود؛ پروفایل به‌صورت غیرمسدودکننده و inbox/realtime در مسیر جداگانه بارگذاری می‌شوند.
+- در signup بدون session (نیازمند تأیید ایمیل)، برنامه در صفحه احراز هویت می‌ماند و pending signup/resend را مدیریت می‌کند.
+- Google OAuth با redirect به origin فعلی انجام می‌شود؛ پس از برگشت، `detectSessionInUrl=true` و restore از `getSession()` مسیر بازیابی را تکمیل می‌کنند.
+
+## ۲.۲ جریان ورود و خروج
+
+```mermaid
+flowchart TD
+ A[User submits auth form] --> B{Mode}
+ B -->|Signup| C[Supabase signUp]
+ C --> D{Session returned?}
+ D -->|No| E[Email confirmation + pending signup]
+ D -->|Yes| F[Set currentUser]
+ B -->|Login| G[signInWithPassword]
+ G --> F
+ B -->|Google| H[signInWithOAuth redirect]
+ H --> I[Return to app]
+ I --> J[restore getSession]
+ J --> F
+ F --> K[closeAuth + navigate chats]
+ K --> L[showUser]
+ K --> M[subscribeToMessages]
+ M --> N[refresh inbox + contacts]
+ O[Logout] --> P[signOut local with 5s bound]
+ P --> Q{Normal cleanup?}
+ Q -->|No| R[Clear persisted auth key]
+ Q -->|Yes| S[showGuest]
+ R --> S
+ S --> T[Dispatch farnaz-auth-user null]
+ T --> U[Spaces + calls teardown]
+```
+
+**یافتهٔ معماری:** جست‌وجوی کد برنامه، ثبت listener مستقیم `supabase.auth.onAuthStateChange()` را در core نشان نداد. وضعیت کاربر عمدتاً با مسیرهای دستی sign-in، restore و logout و رویداد داخلی `farnaz-auth-user` نگهداری می‌شود. مستندات Supabase، `onAuthStateChange` را راه رسمی دریافت رویدادهای `INITIAL_SESSION`، `SIGNED_IN`، `SIGNED_OUT`، `TOKEN_REFRESHED` و `PASSWORD_RECOVERY` معرفی می‌کنند. این مورد در گام ۴ باید از نظر sign-out خارجی/ابطال نشست/بازیابی پس‌زمینه ارزیابی شود؛ فعلاً به‌عنوان نقص قطعی اعلام نمی‌شود.
+
+## ۲.۳ جریان گفتگوی خصوصی
+
+1. انتخاب مخاطب در inbox/contact list، `openChat(contact)` را اجرا می‌کند.
+2. `currentChatUser` و کنترلر مرکزی با `type=private` تنظیم می‌شوند.
+3. draft قبلی از IndexedDB بازیابی و پیام‌ها از cache و سپس سرور بارگذاری می‌شوند.
+4. کانال realtime سراسری کاربر (`farnaz-inbox-{userId}`) رویدادهای messages، receipts، reactions و pins را دریافت می‌کند.
+5. پیام جدید مربوط به گفتگوی باز، در صورت نبودن شناسه تکراری به DOM افزوده می‌شود؛ inbox نیز refresh می‌شود.
+6. هنگام ارسال، پیام ابتدا در outbox محلی ثبت می‌شود و سپس با بررسی session/block و upload/insert به سرور فرستاده می‌شود.
+7. در SUBSCRIBED، صف outbox flush می‌شود؛ در قطع ارتباط، reconnect با backoff و reconciliation انجام می‌شود.
+
+## ۲.۴ جریان گروه/کانال
+
+1. انتخاب فضا، `spaces.js:open(id)` را اجرا می‌کند.
+2. اطلاعات فضا از سرور خوانده می‌شود و در صورت خطا، snapshot محلی بررسی می‌شود.
+3. membership و مجوز ارسال تعیین می‌شود.
+4. `FarnazConversationController.openSpace()` نوع گفتگو را `space` ثبت می‌کند؛ `active` در spaces.js فضای فعلی را نگه می‌دارد.
+5. پیام‌های اخیر از `space_messages` (یا cache) خوانده می‌شوند.
+6. کانال مختص فضا برای postgres_changes و typing broadcast ساخته و subscribe می‌شود.
+7. ارسال از همان `#sendMessageForm` مشترک انجام می‌شود؛ این فرم هنوز listener خصوصی و handler گروهی مجزا دارد.
+8. بازگشت از فضا channel را حذف، ضبط صوت را متوقف و composer را به draft خصوصی قبلی برمی‌گرداند.
+
+## ۲.۵ جریان reconnect و بازیابی داده
+
+```mermaid
+flowchart TD
+ A[Network online / app visible] --> B[core recoverConnection]
+ B --> C[subscribeToMessages]
+ C --> D[Refresh open private chat if condition matches]
+ D --> E[Refresh inbox]
+ E --> F[Refresh saved contacts]
+ F --> G[Clear connection banner]
+ C -->|Failure| H[Exponential backoff]
+ H --> B
+```
+
+- کانال خصوصی callback وضعیت `SUBSCRIBED`، `CHANNEL_ERROR`، `TIMED_OUT` و `CLOSED` دارد؛ در اتصال موفق outbox flush می‌شود و در خطا reconnect زمان‌بندی می‌شود.
+- `spaces.js` برای کانال فعال گروه/کانال، `.subscribe()` را بدون status callback فراخوانی می‌کند؛ پس وضعیت subscribe و خطاها در این ماژول به‌صورت صریح گزارش نمی‌شوند.
+- مسیر `recoverConnection()` در core، refresh گفتگوی خصوصی را با شرط `currentChatUser && body.chat-mode` انجام می‌دهد؛ شرط، نوع گفتگو را از `FarnazConversationController` نمی‌پرسد.
+- هنگام باز بودن group/channel، `navigate("chatPage")` کلاس `chat-mode` را فعال می‌کند و باز کردن space کلاس `spaces-chat-mode` را نیز فعال می‌کند؛ همچنین currentChatUser خصوصی قبلی باقی می‌ماند.
+- بنابراین در بازگشت از background یا online شدن در حالی که یک space باز است، مسیر بازیابی می‌تواند `loadPrivateMessages()` را برای مخاطب خصوصی قبلی روی همان `#messageList` اجرا کند؛ در همان زمان، گروه همچنان active است. این یک مسیر معیوب قابل استنتاج از کد است و باید در آزمون ترکیبی reconnect/group بررسی شود.
+- افزون بر آن، مسیر بازیابی فعلی به‌صورت صریح `loadMessages(activeSpaceId)` را برای فضای باز فراخوانی نمی‌کند. اگر رویدادهای realtime هنگام قطع اتصال از دست بروند، تازگی پیام‌های group/channel پس از reconnect باید با query سرور reconcile شود.
+- پیشنهاد تحقیق‌شده: یک recovery dispatcher بر مبنای نوع گفتگو؛ private → `loadPrivateMessages`، space → `loadMessages(active.id)`، none → فقط inbox/contacts. هر دو مسیر باید cursor/dedup و حفظ scroll را رعایت کنند.
+
+## ۲.۶ جریان فوروارد
+
+1. نگه‌داشتن پیام، `showMessageActions` را باز می‌کند.
+2. انتخاب Forward فعلاً یک شناسه را در `selectedMessageIds` قرار می‌دهد، `messageSelectionMode` را فعال و selection toolbar را به‌روزرسانی می‌کند.
+3. `forwardSelectedMessages()` پیام‌ها را می‌خواند، گیرندگان را از ترکیب ۱۰۰۰ رکورد پیام اخیر و جدول contacts می‌سازد و profileها را دریافت می‌کند.
+4. `showForwardRecipientPicker()` یک overlay انتخاب مخاطب با search نمایش می‌دهد.
+5. پس از انتخاب مخاطب، پیوست‌ها دانلود و دوباره در مسیر مقصد upload و پیام‌ها درج می‌شوند.
+6. منبع گیرندگان محدودیت دارد: مخاطب غیرذخیره‌شده‌ای که در ۱۰۰۰ رکورد اخیر حضور ندارد ممکن است در picker ظاهر نشود. برای اثبات کامل بودن فهرست، باید منبع canonical فهرست گفتگوها/مخاطبان و pagination بررسی شود.
+7. مسیر فعلی پیش از picker حالت انتخاب پیام و toolbar را فعال می‌کند؛ این با خواسته UX کاربر برای باز شدن مستقیم picker هم‌راستا نیست. اصلاح آن به گام ۶ موکول می‌شود.
+
+## ۲.۷ جریان تماس
+
+- ورود کاربر، رویداد داخلی `farnaz-auth-user` را به `calls.js` می‌فرستد.
+- حالت پیش‌فرض: WebRTC legacy؛ inbox channel برای call_sessions ساخته و تماس‌های ringing اخیر هنگام اتصال مجدد بررسی می‌شوند.
+- حالت آزمایشی: query `livekitPilot=1` باعث بارگذاری ماژول‌های LiveKit و delegation در `startCall/setUser` می‌شود؛ مسیر legacy teardown/hide می‌شود.
+- تماس خروجی: بررسی مخاطب مسدود، پاک‌سازی call session قدیمی، فراخوانی RPC امن `start_farnaz_call`، ایجاد PeerConnection و signaling.
+- تماس ورودی: رویداد realtime، دریافت پروفایل تماس‌گیرنده، نمایش UI و ringtone؛ پس از پذیرش media آماده می‌شود.
+- پایان تماس: signaling با timeout محدود و سپس teardown محلی trackها و peer connection.
+- مسیر LiveKit و legacy باید در آزمون integration و lifecycle (logout/account switch/foreground) بررسی شوند.
+
+## ۲.۸ به‌روزرسانی PWA
+
+1. Service Worker پس از load و در زمان idle ثبت می‌شود.
+2. registration.update در شروع و هنگام visibility/focus/online و دوره‌ای هر ۵ دقیقه فراخوانی می‌شود.
+3. updatefound و controllerchange، پرچم reload را تنظیم می‌کنند.
+4. reload تنها وقتی انجام می‌شود که صفحه visible باشد و `farnazHasUnsavedInteraction()` false برگرداند.
+5. Service Worker در install cache را پر و skipWaiting می‌کند؛ activate cacheهای قدیمی را حذف و clients.claim می‌کند.
+
+## ۲.۹ تحقیق و تصمیم‌های طراحی برای گام ۲
+
+### منابع رسمی و الگوهای مرجع
+1. **Supabase — onAuthStateChange**: رویدادهای چرخه احراز هویت و روش رسمی subscription.
+   - https://supabase.com/docs/reference/javascript/auth-onauthstatechange
+2. **Supabase — getSession**: خواندن نشست از storage متصل به client و رفتار refresh.
+   - https://supabase.com/docs/reference/javascript/auth-getsession
+3. **Supabase — Realtime subscribe**: status callback و گزارش خطا در join کانال.
+   - https://supabase.com/docs/reference/javascript/subscribe
+4. **Supabase — Realtime troubleshooting**: بررسی SUBSCRIBED، CHANNEL_ERROR، TIMED_OUT و CLOSED؛ نیاز به مدیریت reconnect و status.
+   - https://supabase.com/kb/troubleshooting/realtime-messages-not-arriving
+5. **Supabase — Realtime Postgres Changes**: روش subscribe به تغییرات DB و توصیه‌های انتشار/امنیت.
+   - https://supabase.com/docs/guides/realtime/postgres-changes
+6. **Telegram — Working with Updates**: ترتیب updateها، dedup، gap detection و بازیابی با getDifference پس از offline/reconnect.
+   - https://core.telegram.org/api/updates
+7. **MDN — Page Visibility API**: visibilitychange برای تشخیص hidden/visible؛ این رویداد مکمل reconnect است، نه جایگزین reconciliation.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API
+8. **MDN — pageshow**: رویداد pageshow می‌تواند پس از restore شدن صفحه freeze شده روی موبایل یا BFCache اجرا شود.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event
+
+### الگوی پیشنهادی برای HAN با الهام از Telegram
+
+- Supabase Realtime را به‌عنوان کانال سریع notification نگه داریم، اما منبع حقیقت پیام‌ها Postgres باقی بماند.
+- پس از SUBSCRIBED مجدد یا بازگشت از background، وضعیت گفتگوی فعال از دیتابیس reconcile شود؛ صرفاً فرض نکنیم همه رویدادهای هنگام قطع اتصال replay شده‌اند.
+- پیام‌ها بر اساس UUID یکتا deduplicate شوند؛ sort و cursor پایدار با `created_at + id` به‌کار رود.
+- برای private/group/channel یک recovery dispatcher مشترک داشته باشیم تا هیچ نوع گفتگو از مسیر اشتباه refresh نشود.
+- از پیاده‌سازی مستقیم MTProto یا تقلید پروتکل تلگرام پرهیز شود؛ فقط اصول sequence/reconciliation/idempotency متناسب با Supabase اقتباس شوند.
+
+### وضعیت گام ۲
+
+- نقشه startup، auth، private، group/channel، reconnect، forward، calls و PWA update ثبت شد.
+- ریسک جدید با اولویت بسیار بالا: reconnect در حالت space ممکن است به‌دلیل شرط `currentChatUser && chat-mode`، پیام‌های خصوصی مخاطب قبلی را در messageList گروه بارگذاری کند.
+- ریسک جدید با اولویت بالا: فضای باز پس از reconnect به‌صورت صریح reconcile نمی‌شود و status callback کانال space ثبت نشده است.
+- ریسک متوسط/بالا: listener رسمی `onAuthStateChange` در کد اپ مشاهده نشد؛ باید در گام ۴ تصمیم‌گیری شود.
+- گام ۲ هنوز در حال انجام است؛ برای تکمیل باید sequence کامل back/navigation، restore روی pageshow، و همه callbackهای group/call هنگام account switch با بررسی جزئی‌تر تأیید شوند. هیچ کد اجرایی تغییر نکرده است.
