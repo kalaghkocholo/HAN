@@ -140,6 +140,22 @@ test("an interrupted attachment upload keeps the record and retries with the sam
   assert.equal(app.events.filter(event => event[0] === "upload").length, 4);
 });
 
+test("stored Blob attachments are converted to raw non-empty bytes before upload", async () => {
+  const file = new Blob(["voice-data"], { type: "audio/webm" });
+  const app = harness({ records: [makeRecord("voice-bytes", {
+    file, attachment_name: "voice.webm", attachment_mime: "audio/webm",
+    attachment_size: file.size, message_type: "file"
+  })] });
+  app.setUpload(async (path, bytes) => {
+    assert.equal(bytes.byteLength, file.size);
+    return { error: null };
+  });
+  await app.flush();
+  assert.equal(app.records.length, 0);
+  assert.equal(app.database.length, 1);
+  assert.equal(app.events.find(event => event[0] === "upload")[2], file.size);
+});
+
 test("an empty durable attachment is not uploaded and does not block later text messages", async () => {
   const file = new Blob([], { type: "audio/webm" });
   const app = harness({
