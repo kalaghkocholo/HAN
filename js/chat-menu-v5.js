@@ -1103,7 +1103,7 @@ async function sendMessage(event){
     if(String(currentUser?.id||"")===senderId&&String(currentChatUser?.user_id||"")===receiverId){
       const remaining=await window.FarnazLocalStore.getOutbox(senderId);
       if(remaining.some(item=>item.id===saved.id))
-        setStatus("sendMessageStatus",english?"Message is safely queued and will retry when the connection returns.":"پیام با اطمینان در صف ذخیره شد و با بازگشت اینترنت دوباره ارسال می‌شود.");
+        setStatus("sendMessageStatus",english?"Message remains safely queued. It will retry on the next connection or queue send.":"پیام با اطمینان در صف مانده است؛ با اتصال مجدد یا ارسال پیام بعدی دوباره تلاش می‌شود.");
     }
   }catch(error){
     console.error("Queue private message:",error);
