@@ -904,6 +904,38 @@ async function toggleAudioRecording(){
   }
 }
 let privateOutboxFlushPromise=null;
+function isPrivateOutboxTransientError(error){
+  const status=Number(error?.status||error?.statusCode||error?.cause?.status||0);
+  const code=String(error?.code||"").toUpperCase();
+  const message=String(error?.message||error||"").toLowerCase();
+  if(status===401||status===403||code.startsWith("23")||code.startsWith("42"))return false;
+  return error?.name==="TimeoutError"||error?.name==="TypeError"||
+    status===408||status===425||status===429||status>=500||
+    /network|fetch failed|failed to fetch|timeout|timed out|temporar|connection reset|connection closed|load failed|offline|gateway|too many requests|network_offline/.test(message);
+}
+async function uploadPrivateOutboxAttachment(client,path,file,contentType){
+  let lastError=null;
+  for(let attempt=1;attempt<=3;attempt++){
+    if(typeof navigator!=="undefined"&&navigator.onLine===false){
+      lastError=new Error("NETWORK_OFFLINE");
+      break;
+    }
+    let result;
+    try{
+      result=await client.storage.from("chat-attachments").upload(path,file,{
+        contentType:contentType||file?.type||"application/octet-stream",upsert:false
+      });
+    }catch(error){result={error};}
+    const error=result?.error;
+    if(!error)return {error:null};
+    const conflict=String(error.statusCode||error.status||"")==="409"||/already exists|duplicate/i.test(String(error.message||""));
+    if(conflict)return {error:null,conflict:true};
+    lastError=error;
+    if(!isPrivateOutboxTransientError(error)||attempt===3)break;
+    await new Promise(resolve=>setTimeout(resolve,350*attempt));
+  }
+  return {error:lastError||new Error("Attachment upload failed")};
+}
 function queuedPrivateMessage(record){
   return {id:record.id,sender_id:record.userId,receiver_id:record.receiver_id,body:record.body||null,
     created_at:new Date(record.createdAt||Date.now()).toISOString(),message_type:record.message_type||"text",
@@ -919,14 +951,17 @@ async function flushPrivateOutbox(){
     const store=window.FarnazLocalStore;
     if(!store?.getOutbox||!store?.removeOutbox)return false;
     const records=await store.getOutbox(userId);
+    const attachmentFailures=[];
     for(const record of records){
       if(String(currentUser?.id||"")!==userId)break;
       if(typeof navigator!=="undefined"&&navigator.onLine===false)break;
       const client=getClient(),receiverId=String(record.receiver_id);
+      let failureStage="session";
       try{
         const {data:sessionResult,error:sessionError}=await client.auth.getSession();
         if(sessionError)throw sessionError;
         if(!sessionResult?.session||String(sessionResult.session.user.id)!==userId)break;
+        failureStage="block-check";
         const {data:blocked,error:blockError}=await client.from("blocked_contacts").select("blocked_user_id")
           .eq("blocker_id",userId).eq("blocked_user_id",receiverId).maybeSingle();
         if(blockError)throw blockError;
@@ -937,18 +972,17 @@ async function flushPrivateOutbox(){
         }
         let attachmentPath=null;
         if(record.file){
+          failureStage="attachment";
           const safeName=(record.attachment_name||"attachment").replace(/[^a-zA-Z0-9._-]/g,"_").slice(-120)||"attachment";
           const ext=(safeName.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"")||"bin";
           attachmentPath=userId+"/"+record.id+"."+ext;
-          const {error:uploadError}=await client.storage.from("chat-attachments").upload(attachmentPath,record.file,{
-            contentType:record.attachment_mime||record.file.type||"application/octet-stream",upsert:false
-          });
-          if(uploadError){
-            const conflict=String(uploadError.statusCode||uploadError.status||"")==="409"||/already exists|duplicate/i.test(String(uploadError.message||""));
-            if(!conflict)throw uploadError;
-          }
+          const upload=await uploadPrivateOutboxAttachment(
+            client,attachmentPath,record.file,record.attachment_mime||record.file.type||"application/octet-stream"
+          );
+          if(upload.error)throw upload.error;
         }
         if(String(currentUser?.id||"")!==userId)break;
+        failureStage="message-insert";
         const row={id:record.id,sender_id:userId,receiver_id:receiverId,body:record.body||null,
           message_type:record.message_type||"text",attachment_path:attachmentPath,
           attachment_name:record.attachment_name||null,attachment_mime:record.attachment_mime||null,
@@ -962,6 +996,7 @@ async function flushPrivateOutbox(){
           if(existing&&!lookupError)sentMessage=existing;else throw sendError;
         }
         if(String(currentUser?.id||"")!==userId)break;
+        failureStage="local-cache";
         await store.removeOutbox(userId,record.id);
         const cached=await store.getMessages(userId,receiverId);
         await store.saveMessages(userId,receiverId,[...cached,sentMessage]);
@@ -979,11 +1014,34 @@ async function flushPrivateOutbox(){
         }
         refreshConversationList();
       }catch(error){
-        console.warn("Private message remains in durable outbox:",error);
+        console.warn("Private message remains in durable outbox:",{
+          stage:failureStage,name:error?.name||"Error",status:error?.status||error?.statusCode||null,
+          code:error?.code||null,message:String(error?.message||error||"Unknown error").slice(0,240)
+        });
+        if(failureStage==="attachment"&&!isPrivateOutboxTransientError(error)){
+          attachmentFailures.push({
+            receiverId,
+            name:record.attachment_name|| (english?"attachment":"پیوست"),
+            audio:String(record.attachment_mime||record.file?.type||"").startsWith("audio/"),
+            message:String(error?.message||error||"Upload failed").slice(0,180)
+          });
+          // Keep the failed file in IndexedDB, but do not let a file-specific
+          // policy/format error block later text messages in the same outbox.
+          continue;
+        }
         if(String(currentChatUser?.user_id||"")===receiverId)
-          setStatus("sendMessageStatus",(english?"Message saved; waiting to send: ":"پیام ذخیره شد و در انتظار ارسال است: ")+error.message);
+          setStatus("sendMessageStatus",(english?"Message saved; waiting to send: ":"پیام ذخیره شد و در انتظار ارسال است: ")+String(error?.message||error));
+        // Transient failures stop here to preserve queue order. The stable UUID
+        // and deterministic storage path make the next retry safe from duplicates.
         break;
       }
+    }
+    const activeReceiver=String(currentChatUser?.user_id||"");
+    const activeFailure=attachmentFailures.find(item=>item.receiverId===activeReceiver);
+    if(activeFailure){
+      setStatus("sendMessageStatus",english
+        ?((activeFailure.audio?"Voice message":"Attachment")+" remains saved on this device but could not be uploaded. Later messages were allowed to continue. Error: "+activeFailure.message)
+        :((activeFailure.audio?"پیام صوتی":"پیوست")+" روی دستگاه نگه داشته شده اما بارگذاری نشد؛ ارسال پیام‌های بعدی متوقف نشد. خطا: "+activeFailure.message),true);
     }
     return true;
   })();
