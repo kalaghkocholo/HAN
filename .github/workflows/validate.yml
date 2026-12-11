@@ -58,7 +58,7 @@ jobs:
       - name: Test mobile chat viewport and keyboard controller
         run: node --test tests/chat-viewport-controller.test.mjs
       - name: Test service worker caching and notification safety
-        run: node --test tests/service-worker.test.mjs tests/auth-storage.test.mjs
+        run: node --test tests/service-worker.test.mjs tests/auth-storage.test.mjs tests/auth-recovery.test.mjs
       - name: Test private chat ordering and durable outbox retries
         run: node --test tests/private-chat-model.test.mjs tests/private-message-outbox.test.mjs
       - name: Type-check LiveKit token endpoint
