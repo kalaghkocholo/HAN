@@ -1001,3 +1001,102 @@ storage فعلی کل session object را در cookieهای script-readable ذخ
 4. تعیین تکلیف سیاست logout برای draft و outbox ارسال‌نشده.
 5. ارائه طرح نهایی گام ۴ و درخواست تأیید کاربر پیش از هر تغییر اجرایی.
 
+
+
+## ۴.۸ ممیزی تکمیلی مسیر ورود، RPCها و RLS ـ 2026-12-11
+
+### یافتهٔ بحرانی A ـ تابع تشخیص callback بازیابی رمز تعریف نشده است
+
+**وضعیت: نقص قطعی در کد بررسی‌شده؛ اثر runtime هنوز روی دستگاه کاربر مشاهده نشده است.**
+
+- در `js/core.js` تابع `isAuthRecoveryCallback()` در مسیر بازیابی نشست فراخوانی می‌شود؛ دو محل فراخوانی در حوالی خطوط 3005 و 3019 نسخه فعلی هستند.
+- جست‌وجوی سراسری در فایل‌های JavaScript برنامه، `auth-storage.js`، `index.html` و تمام feature moduleهای بارگذاری‌شده هیچ تعریف یا assignment برای این نام پیدا نکرد.
+- این تابع در هر دو شاخهٔ مهم startup اجرا می‌شود: وقتی `getSession()` نشست ندارد و وقتی نشست معتبر دارد.
+- در نتیجه، در نسخه فعلی فراخوانی ناموجود به `ReferenceError` می‌انجامد و به catch بازیابی می‌رود. در شاخه نشست معتبر، این اتفاق پیش از ثبت `currentUser` و ورود به برنامه رخ می‌دهد؛ سپس رابط کاربر به guest برمی‌گردد. این دقیقاً با الگوی «ورود در اجرای فعلی موفق است، اما بعد از بستن و اجرای دوباره ورود مجدد می‌خواهد» سازگار است.
+- مسیر Password Recovery نیز پس از redirect به همین بررسی وابسته است؛ بنابراین احتمالاً صفحه انتخاب رمز جدید هم به‌درستی باز نمی‌شود.
+- مسیر OAuth/PKCE پس از redirect نیز برای نمایش نشست از همین startup restore استفاده می‌کند و در معرض همین شکست است.
+- این مورد از نظر اولویت، اولین اصلاح پیشنهادی گام ۴ است؛ اما هنوز هیچ کدی اصلاح نشده است.
+
+### یافته B ـ همگام‌سازی lifecycle نشست ناقص است
+
+- در `core.js`، `auth.onAuthStateChange()` ثبت نشده است.
+- SDK نسخه `2.118.0` است و با `detectSessionInUrl:true`، `flowType:"pkce"` و storage سفارشی ساخته می‌شود.
+- Supabase مستند کرده که برای دریافت رویدادهای startup و post-redirect باید به `onAuthStateChange` گوش داد؛ رویدادهای مهم شامل `INITIAL_SESSION`, `SIGNED_IN`, `SIGNED_OUT`, `PASSWORD_RECOVERY`, `TOKEN_REFRESHED` و `USER_UPDATED` هستند.
+- نبود listener به‌تنهایی علت قطعی از دست رفتن نشست نیست، چون کد دستی `getSession()` و پاسخ sign-in را هم دارد؛ اما برای OAuth، recovery، refresh و logout از نشست‌های دیگر، state رابط ممکن است با وضعیت Auth SDK از هم جدا شود.
+- طراحی اصلاحی باید یک listener زودهنگام و یکتا داشته باشد. callback باید synchronous بماند و فقط event را به هماهنگ‌کننده داخلی بسپارد؛ عملیات async طولانی نباید داخل callback await شوند.
+
+### یافته C ـ بررسی کامل ۱۷ تابع SECURITY DEFINER
+
+تمام ۱۷ تابعی که نقش `authenticated` می‌تواند اجرا کند، از نظر metadata و بدنه بررسی شدند:
+
+- همه با `SET search_path TO ''` تعریف شده‌اند و ارجاع‌های مهم به جدول‌ها و توابع با schema صریح نوشته شده‌اند؛ این الگوی امن با توصیه Supabase سازگار است.
+- هیچ‌یک از این ۱۷ تابع برای `anon` قابل اجرا نیستند. پنج تابع دیگر SECURITY DEFINER نیز به نقش‌های داخلی/سرویس یا trigger محدود هستند.
+- هر ۱۷ تابع متعلق به `postgres` هستند؛ بنابراین باید کنترل مجوز و ورودی درون بدنه دقیق باشد، چون SECURITY DEFINER با اختیار مالک اجرا می‌شود و می‌تواند از RLS عبور کند.
+
+خلاصهٔ بررسی بدنه‌ها:
+
+| دسته | تعداد | کنترل‌های مشاهده‌شده |
+|---|---:|---|
+| انتخاب حساب مخاطب تلفن | ۱ | الزام نشست فعال، تطبیق حساب با مخاطب match‌شده و جلوگیری از انتخاب خود |
+| جست‌وجوی ایمیل/شماره | ۲ | الزام نشست فعال، سقف ۲۰ جست‌وجو در پنجره ۱۰ دقیقه‌ای برای هر کاربر، عدم بازگرداندن شماره تلفن |
+| مخاطبان مشترک و وضعیت حضور | ۲ | محدودیت به مخاطب دوطرفه، کنترل block و تنظیمات privacy |
+| دریافت پروفایل فردی/گروهی | ۵ | نیاز به ارتباط قبلی، مخاطب یا فضای مشترک؛ پنهان‌سازی phone براساس show_phone؛ کنترل فهرست اعضای گروه |
+| عضویت با کد دعوت | ۱ | الزام نشست فعال، حداقل طول کد و محدودیت نوع فضا؛ rate limit در خود تابع دیده نشد |
+| ثبت وضعیت حضور | ۱ | فقط user_id خود caller را تغییر می‌دهد؛ شناسه session ورودی باید در طراحی بعدی با JWT session_id مقایسه شود |
+| تغییر نقش و انتقال مالکیت | ۲ | الزام مالکیت گروه، اعتبارسنجی نقش و عضویت عضو مقصد |
+| شروع تماس | ۱ | محدود به مخاطب ذخیره‌شده، جلوگیری از تماس با blocked user و قفل تراکنشی برای شروع تماس هم‌زمان |
+| همگام‌سازی مخاطبان تلفن | ۱ | فقط حساب caller، حداکثر ۵۰۰۰ رکورد، اعتبارسنجی طول شماره و حذف شماره/حساب خود |
+
+نکات تکمیلی:
+- کد دعوت در `spaces.js` با ۱۶ رقم hexadecimal از `crypto.randomUUID()` ساخته می‌شود (تقریباً ۶۴ بیت فضای کد). تابع `join_space_by_invite` rate limit داخلی ندارد. با این entropy حدس‌زدن تصادفی آسان نیست، اما rate limit بر اساس کاربر/IP و ثبت تلاش‌های ناموفق، hardening مناسبی است.
+- در `set_farnaz_presence_session`، ردیف فقط زیر `auth.uid()` ثبت می‌شود، اما `p_session_id` با claim نشست جاری مقایسه نمی‌شود. این امکان را به کاربر می‌دهد که شناسه‌های دلخواه را فقط برای حضور حساب خودش ثبت کند؛ برای جلوگیری از حضور جعلی چندنشستی بهتر است شناسه با `auth.jwt()->>'session_id'` تطبیق داده شود.
+- هیچ شاهدی از اجرای ناشناس این RPCها به دست نیامد. هشدار Advisor برای ۱۷ تابع به معنی «قابل اجرا بودن برای کاربر واردشده» است، نه دسترسی بدون ورود. حذف کورکورانه EXECUTE از این توابع ممکن است قابلیت‌های برنامه را بشکند؛ باید براساس فراخوانی واقعی هر RPC تصمیم گرفت.
+
+### یافته D ـ policyهای الزام نشست فعال واقعاً restrictive هستند
+
+بررسی مستقیم `pg_policy.polpermissive` اصلاح/تکمیل مهمی بر برداشت اولیه از فهرست policyها ارائه کرد:
+
+- policy با نام `Require active Supabase session` در ۱۹ جدول عمومی از نوع **RESTRICTIVE** است، نه permissive.
+- شرط `private.farnaz_has_active_auth_session()` بنابراین با سایر policyهای دسترسی AND می‌شود و دور زده نمی‌شود.
+- تابع guard، `auth.uid()` و `session_id` موجود در JWT را با ردیف `auth.sessions` تطبیق می‌دهد و `not_after` را نیز کنترل می‌کند.
+- جدول `private.farnaz_presence_sessions` فاقد RLS است، اما مجوز مستقیم SELECT/INSERT/UPDATE/DELETE برای `anon` و `authenticated` ندارد؛ دسترسی آن از مسیر توابع کنترل‌شده انجام می‌شود.
+- جدول `private.farnaz_user_search_limits` دارای RLS و بدون policy است و هیچ مجوز مستقیم جدول برای نقش‌های client ندارد؛ این وضعیت برای جدول داخلی rate-limit با دسترسی از طریق SECURITY DEFINER سازگار است.
+- بنابراین در این دو جدول private، هشدار «RLS enabled, no policy» به‌تنهایی نشانه نشت داده نیست.
+
+### یافته E ـ logout و پاک‌سازی داده محلی نیازمند تأیید موفقیت است
+
+- `showGuest()` پاک‌سازی `FarnazLocalStore.clearUser(previousUserId)` را آغاز می‌کند، اما آن را await نمی‌کند.
+- `logout()` پس از پاک‌کردن session، بلافاصله رابط را به guest می‌برد و موفقیت logout را اعلام می‌کند؛ نتیجه پاک‌سازی IndexedDB در UI بررسی نمی‌شود.
+- `clearUser()` تمام storeهای پیام، draft، فایل موقت، snapshot، outbox و عکس مخاطب همان حساب را حذف می‌کند. عملیات تا ۵ ثانیه timeout دارد و در صورت شکست می‌تواند false/reject برگرداند.
+- پس از شکست پاک‌سازی، کد logout مسیر retry پایدار یا گزارش قابل مشاهده‌ای ندارد. این موضوع از جهت privacy و امنیت دستگاه مهم است.
+- سیاست فعلی عمداً draft و outbox ارسال‌نشده را نیز حذف می‌کند. پیش از تغییر باید مشخص شود logout باید تمام داده‌ها را حذف کند یا برخی داده‌های غیرحساس و ارسال‌نشده حفظ شوند. هر تصمیم باید مانع نمایش/ارسال داده حساب قبلی در حساب بعدی شود.
+
+### یافته F ـ درخواست persistent storage دو بار انجام می‌شود
+
+- `FarnazBoot()`، `FarnazAuthStorage.requestPersistence()` را اجرا می‌کند.
+- سپس `showUser()`، `FarnazLocalStore.requestPersistentStorage()` را نیز اجرا می‌کند.
+- این دو مسیر ممکن است هم‌زمان `navigator.storage.persist()` را درخواست کنند؛ نتیجه نیز به شکل مرکزی ثبت نمی‌شود.
+- باید به یک درخواست‌کننده واحد تبدیل شود که ابتدا `persisted()` را بررسی کند، در صورت نیاز فقط یک بار `persist()` را فراخوانی کند و نتیجه را بدون اطلاعات محرمانه در diagnostics نشان دهد.
+
+## ۴.۹ جمع‌بندی اولویت‌های اصلاح پس از اجازه
+
+1. **P0 ـ اصلاح تابع تشخیص callback:** تعریف صحیح `isAuthRecoveryCallback()` یا جایگزینی آن با منطق معتبر مبتنی بر URL؛ آزمون نشست معتبر، guest و recovery.
+2. **P0 ـ آزمون startup restore:** تستی که با session mock معتبر startup را اجرا کند و ثابت کند برنامه به guest برنمی‌گردد؛ سپس تست Safari Home Screen.
+3. **P1 ـ یکپارچه‌سازی Auth lifecycle:** ثبت زودهنگام `onAuthStateChange` و مدیریت بدون race رویدادهای ورود، خروج، refresh و recovery.
+4. **P1 ـ پاک‌سازی logout قابل تأیید:** await/نتیجه‌گیری cleanup، retry امن و نمایش هشدار در صورت عدم تأیید حذف داده.
+5. **P1 ـ origin مستقل:** ارزیابی دامنه مستقل برای جداکردن cookie، localStorage و IndexedDB از سایر GitHub Pagesهای همان host.
+6. **P2 ـ سخت‌سازی RPC:** rate limit برای دعوت، تطبیق session_id در presence و تست authorization برای تمام ۱۷ تابع.
+7. **P2 ـ leaked password protection:** در صورت پشتیبانی پلن Supabase، فعال‌سازی بررسی رمزهای افشاشده و تست پیام خطای کاربر.
+8. **P2 ـ یکپارچه‌سازی persistent storage:** یک مالک واحد برای `persisted/persist/estimate` و diagnostics قابل اعتماد.
+
+## ۴.۱۰ منابع رسمی تکمیلی
+
+- Supabase JavaScript `onAuthStateChange`: https://supabase.com/docs/reference/javascript/auth-onauthstatechange
+- Supabase Auth initialization و post-redirect events: https://supabase.com/docs/reference/javascript/auth-initialize
+- Supabase User Sessions و refresh token reuse detection: https://supabase.com/docs/guides/auth/sessions
+- Supabase Database Functions و `SECURITY DEFINER`: https://supabase.com/docs/guides/database/functions
+- Supabase RLS و restrictive policies: https://supabase.com/docs/guides/database/postgres/row-level-security
+- PostgreSQL ترکیب permissive/restrictive policies: https://www.postgresql.org/docs/current/ddl-rowsecurity.html
+- Supabase Password security و leaked password protection: https://supabase.com/docs/guides/auth/password-security
+- WebKit Safari 17.2 و جدایی storage بین Safari و Home Screen: https://webkit.org/blog/14787/webkit-features-in-safari-17-2/
+
