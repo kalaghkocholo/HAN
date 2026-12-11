@@ -46,25 +46,68 @@
   }
   function readLegacyStorage(key){try{return window.localStorage.getItem(key);}catch(_){return null;}}
   function writeLegacyStorage(key,value){try{window.localStorage.setItem(key,value);return true;}catch(_){return false;}}
+  function sessionSummary(raw){
+    if(raw===null)return {present:false,validShape:false,hasAccessToken:false,hasRefreshToken:false,expiresAt:null};
+    try{
+      const value=JSON.parse(raw);
+      const session=value?.currentSession||value;
+      return {
+        present:true,
+        validShape:!!session&&typeof session==="object",
+        hasAccessToken:typeof session?.access_token==="string"&&session.access_token.length>0,
+        hasRefreshToken:typeof session?.refresh_token==="string"&&session.refresh_token.length>0,
+        expiresAt:Number.isFinite(Number(session?.expires_at))?Number(session.expires_at):null
+      };
+    }catch(_){return {present:true,validShape:false,hasAccessToken:false,hasRefreshToken:false,expiresAt:null};}
+  }
+  function getDiagnostics(key){
+    const localRaw=readLegacyStorage(key);
+    const countRaw=readCookie(key+".chunks");
+    const count=Number(countRaw);
+    const validCount=Number.isInteger(count)&&count>=1&&count<=MAX_CHUNKS;
+    let availableParts=0;
+    if(validCount)for(let i=0;i<count;i++)if(readCookie(key+".part."+i)!==null)availableParts++;
+    const cookieRaw=readCookieSession(key);
+    let localAvailable=true;
+    try{void window.localStorage.length;}catch(_){localAvailable=false;}
+    return {
+      localStorageAvailable:localAvailable,
+      local:sessionSummary(localRaw),
+      cookie:{declaredChunks:validCount?count:null,availableChunks:availableParts,complete:validCount&&availableParts===count,session:sessionSummary(cookieRaw)},
+      selectedSource:cookieRaw!==null?"cookie":localRaw!==null?"localStorage":"none"
+    };
+  }
   const storage={
+    getDiagnostics,
     async getItem(key){
       const cookieValue=readCookieSession(key);
-      if(cookieValue!==null){writeLegacyStorage(key,cookieValue);return cookieValue;}
+      if(cookieValue!==null){
+        writeLegacyStorage(key,cookieValue);
+        console.info("HAN auth diagnostic: session read",getDiagnostics(key));
+        return cookieValue;
+      }
       const legacyValue=readLegacyStorage(key);
       if(legacyValue!==null){
-        try{writeCookieSession(key,legacyValue);}catch(error){console.warn("HAN auth cookie migration:",error);}
+        try{writeCookieSession(key,legacyValue);}catch(error){console.warn("HAN auth diagnostic: cookie migration failed",String(error?.message||error));}
+        console.info("HAN auth diagnostic: session read",getDiagnostics(key));
         return legacyValue;
       }
+      console.warn("HAN auth diagnostic: no stored session found",getDiagnostics(key));
       return null;
     },
     async setItem(key,value){
       const raw=String(value);let cookieSaved=false;
       try{writeCookieSession(key,raw);cookieSaved=true;}
-      catch(error){clearCookieSession(key);console.warn("HAN persistent auth cookie storage unavailable; using localStorage fallback:",error);}
+      catch(error){clearCookieSession(key);console.warn("HAN auth diagnostic: cookie save failed",String(error?.message||error));}
       const localSaved=writeLegacyStorage(key,raw);
+      console.info("HAN auth diagnostic: session saved",{cookieSaved,localSaved,details:getDiagnostics(key)});
       if(!cookieSaved&&!localSaved)throw new Error("The sign-in session could not be saved on this device.");
     },
-    async removeItem(key){clearCookieSession(key);try{window.localStorage.removeItem(key);}catch(_){}},
+    async removeItem(key){
+      clearCookieSession(key);
+      try{window.localStorage.removeItem(key);}catch(_){}
+      console.warn("HAN auth diagnostic: session storage removeItem called",getDiagnostics(key));
+    },
     async requestPersistence(){
       try{
         const manager=navigator.storage;
