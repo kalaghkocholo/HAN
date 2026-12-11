@@ -991,6 +991,7 @@ function openAuth(){
   setAuthMode(authMode);
 }
 function closeAuth(){$("authBox").style.display="none";document.querySelector(".app")?.classList.remove("auth-open");}
+function isAuthRecoveryCallback(){try{return new URL(window.location.href).searchParams.get("auth")==="recovery";}catch(_){return false;}}
 function getAuthRedirectUrl(){
   // Return to the exact app origin currently in use; allow-list each origin in Supabase Auth.
   return new URL("./",window.location.href).href;
