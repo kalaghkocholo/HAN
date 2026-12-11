@@ -39,7 +39,7 @@
 |---|---|---|---|
 | ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
 | ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | تکمیل‌شده ـ نقشه جریان ایستا |
-| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در انتظار |
+| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در حال انجام ـ طرح پیشنهادی آماده |
 | ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
 | ۵ | رابط کاربری و تعاملات آیفون | تجربه صحیح keyboard، viewport، safe area، لمس، پیمایش و حالت standalone | در انتظار |
 | ۶ | پیام‌ها، فوروارد، گروه‌ها و تماس‌ها | مسیرهای واحد و قابل آزمون، فهرست مخاطبان کامل، کنترل‌های تماس پایدار | در انتظار |
@@ -480,3 +480,131 @@ flowchart TD
 - دو ریسک اصلی reconnect ثبت شدند: اجرای refresh خصوصی در حالت space و نبود reconcile صریح فضای فعال.
 - وضعیت گام ۲: **تکمیل‌شده از نظر نقشه و ممیزی ایستا**؛ صحت runtime همچنان به آزمون‌های گام ۱۰ وابسته است.
 - گام بعد: **گام ۳ ـ مالکیت قابلیت‌ها و وضعیت مشترک**؛ هدف طراحی قرارداد واحد برای conversation state، composer، event ownership، reconnect، module readiness و lifecycle است. قبل از هر تغییر اجرایی، طرح به کاربر ارائه و تأیید گرفته شود.
+
+
+# گام ۳ ـ مالکیت قابلیت‌ها و وضعیت مشترک
+
+## ۳.۱ مسئله‌ای که باید حل شود
+
+در HAN چند ماژول classic script و IIFE روی یک DOM و چند state سراسری کار می‌کنند. جداسازی فایل‌ها هنوز به معنی مالکیت مستقل نیست:
+
+- کنترلر `FarnazConversationController` در core یک state محدود با `type/id/returnTo` نگه می‌دارد.
+- core متغیر `currentChatUser` را به‌عنوان مخاطب خصوصی نگه می‌دارد و این نام در core، chat-menu، calls و private-chat-hub در مجموع بیش از ۱۰۰ ارجاع دارد.
+- `spaces.js` یک state جداگانه `active` برای فضای باز دارد.
+- composer در DOM مشترک است؛ `chat-menu-v5.js` با `addEventListener("submit", sendMessage)` مسیر خصوصی را نصب می‌کند و `spaces.js` در `wire()`، `form.onsubmit=send` مسیر گروه را تنظیم می‌کند.
+- هر دو ماژول برای Enter روی `#messageText` handler دارند و هر دو `requestSubmit()` فراخوانی می‌کنند.
+- reconnect نیز دو نقطه ورود دارد: core `scheduleReconnect()` و chat-menu `recoverConnection()` را از listenerهای online/visibility اجرا می‌کند.
+
+**نکته فنی مهم از MDN:** handler ثبت‌شده با `addEventListener` مستقل از propertyهایی مثل `onsubmit` است. تنظیم `form.onsubmit=null`، listener خصوصی ثبت‌شده با `addEventListener` را حذف نمی‌کند. بنابراین راه‌حل پایدار، تغییر مقدار onsubmit در زمان باز و بسته شدن گروه نیست؛ باید یک مالک واقعی برای submit وجود داشته باشد.
+
+## ۳.۲ گزینه‌های معماری بررسی‌شده
+
+| گزینه | توضیح | مزیت | ضعف/هزینه | ارزیابی |
+|---|---|---|---|---|
+| A ـ وصله حداقلی | اضافه کردن guard نوع گفتگو به sendMessage و recoverConnection؛ خاموش کردن مسیرهای اشتباه | سریع و کم‌تغییر | دو مالک submit و دو orchestration reconnect باقی می‌ماند؛ باگ مشابه می‌تواند برگردد | فقط mitigation موقت |
+| B ـ کنترلرهای واحد سبک با JavaScript بومی | توسعه ConversationController موجود، یک ComposerCoordinator و یک RecoveryCoordinator؛ API صریح بین ماژول‌ها | بدون dependency جدید، تغییر تدریجی، تست‌پذیر و مناسب ساختار فعلی | نیازمند بازآرایی دقیق و قرارداد بین ماژول‌ها | **پیشنهاد اصلی** |
+| C ـ Redux Toolkit یا XState | انتقال state و transitionها به کتابخانه اختصاصی | الگوهای بالغ برای single source of truth، guard و state machine؛ ابزار تست/visualization | dependency، تغییر معماری بیشتر و سربار مهاجرت در اپ فعلی classic script | فعلاً توجیه کافی ندارد؛ فقط در صورت پیچیده‌تر شدن stateها دوباره ارزیابی شود |
+
+## ۳.۳ طرح پیشنهادی: یک منبع حقیقت، سه هماهنگ‌کننده
+
+### الف) ConversationController ـ مالک یگانه نوع و شناسه گفتگوی فعال
+
+کنترلر موجود حفظ و تدریجی توسعه داده شود؛ کتابخانه جدید لازم نیست.
+
+ساختار مفهومی state:
+
+```js
+{ type: "none", id: null, generation: 0, returnTo: "chatsPage" }
+{ type: "private", id: "<user-id>", generation: 1, returnTo: "chatsPage" }
+{ type: "space", id: "<space-id>", spaceType: "group|channel", generation: 2, returnTo: "chatsPage" }
+```
+
+قرارداد مورد نیاز:
+- فقط کنترلر اجازه تغییر نوع/شناسه گفتگوی فعال را دارد.
+- `get()` یک snapshot خواندنی برگرداند؛ مصرف‌کننده‌ها state داخلی را مستقیم تغییر ندهند.
+- `openPrivate`، `openSpace`، `back` و `reset` transitionهای مشخص باشند.
+- `subscribe(listener)` برای اطلاع‌رسانی به ماژول‌های UI، composer و reconnect اضافه شود.
+- هر transition مقدار `generation` را افزایش دهد تا پاسخ async متعلق به گفتگوی قبلی پس از تغییر گفتگو نتواند UI یا پیام گفتگوی جدید را دستکاری کند.
+- `currentChatUser` در مهاجرت اول می‌تواند برای اطلاعات profile/cache باقی بماند، اما دیگر منبع تصمیم‌گیری برای نوع گفتگو یا dispatch ارسال/reconnect نباشد؛ شناسه آن باید با `controller.get().id` تطبیق داده شود.
+- `spaces.active` می‌تواند داده کامل فضای بارگذاری‌شده را نگه دارد، اما فقط وقتی معتبر است که controller.type برابر space و controller.id برابر active.id باشد.
+
+### ب) ComposerCoordinator ـ مالک یگانه ارسال و Enter
+
+- فقط یک listener برای `submit` فرم `#sendMessageForm` نصب شود.
+- فقط یک listener برای Enter/Shift+Enter روی `#messageText` نصب شود.
+- submit handler نوع گفتگو را از ConversationController بخواند:
+  - private → فراخوانی API ارسال خصوصی
+  - space → فراخوانی API ارسال گروه/کانال
+  - none/نامعتبر → عدم ارسال و نمایش پیام مناسب
+- `chat-menu-v5.js` و `spaces.js` توابع ارسال را به‌عنوان API ماژول ارائه کنند، اما مستقیماً listener submit یا Enter روی composer مشترک نصب نکنند.
+- قبل از شروع ارسال، snapshot شامل userId، conversation type، conversation id و generation ثبت شود؛ پس از هر await حساس و قبل از درج/تغییر UI، اعتبار همان snapshot بررسی شود.
+- قفل ارسال در سطح composer مانع submit هم‌زمان شود، ولی idempotency پیام و outbox نیز مستقل باقی بمانند.
+
+### ج) RecoveryCoordinator ـ مالک یگانه online/visibility/pageshow
+
+- ثبت listenerهای lifecycle در یک نقطه انجام شود؛ ماژول‌های feature فقط APIهای `reconcile` و `ensureSubscribed` را ارائه کنند.
+- بر اساس state فعلی:
+  - private → بازیابی کانال inbox و `loadPrivateMessages` همان peer
+  - space → اطمینان از کانال همان space و اجرای `loadMessages(activeSpaceId)`
+  - none → فقط inbox/contacts و سرویس‌های account
+- بعد از reconnect، query سرور منبع حقیقت باشد و پیام‌ها با ID deduplicate شوند؛ realtime صرفاً مسیر سریع event است.
+- دو listener جداگانه core/chat-menu برای reconnect حذف و backoff فقط یک مالک داشته باشد.
+- `pageshow`، `visibilitychange` و `online` می‌توانند ورودی‌های مختلف یک coordinator باشند، نه سه مسیر مستقل.
+
+## ۳.۴ قرارداد module readiness و وابستگی‌ها
+
+- loader باید ماژول‌های ضروری و اختیاری را تفکیک کند.
+- هر ماژول ضروری پس از اجرا باید API readiness مشخص و قابل بررسی ارائه کند؛ نمونه مفهومی: `window.FarnazModules.privateChat.ready === true`.
+- شکست بارگذاری/آماده‌سازی ماژول ضروری باید boot را متوقف کند و خطای قابل فهم بدهد؛ اجرای نیمه‌کاره با قابلیت‌های ناقص مجاز نباشد.
+- ماژول اختیاری مثل pilot تماس LiveKit باید degraded mode تعریف‌شده داشته باشد؛ در صورت شکست، یا fallback کنترل‌شده به موتور legacy یا پیام واضح عدم دسترسی، نه نیمه‌فعال ماندن دو مسیر.
+- این قرارداد باید به‌تدریج اضافه شود؛ همه ماژول‌ها را یکباره بازنویسی نکنیم.
+
+## ۳.۵ مدیریت چرخه عمر listenerها و async work
+
+- listenerهای دائمی اپ فقط یک بار در startup ثبت شوند.
+- listenerهای وابسته به یک گفتگو/overlay با `AbortController` و گزینه `{signal}` گروه‌بندی و هنگام خروج/تغییر گفتگو آزاد شوند.
+- برای عملیات async، generation/request token همچنان لازم است؛ abort کردن listener به‌تنهایی پاسخ queryهای Supabase را باطل نمی‌کند.
+- کانال Realtime باید با `removeChannel`/API خودش teardown شود؛ `AbortController` جایگزین lifecycle کانال Supabase نیست.
+- از `stopPropagation` یا `stopImmediatePropagation` برای پنهان کردن چند مالک استفاده نشود؛ این کار علت معماری را حل نمی‌کند.
+
+## ۳.۶ معیارهای آزمون پیش از پیاده‌سازی
+
+1. Transition: none → private A → space G → private B → none؛ هر snapshot باید type/id/generation درست داشته باشد.
+2. ارسال در private A فقط API خصوصی را یک بار اجرا کند.
+3. پس از private A → group G، submit و Enter فقط API گروه را اجرا کنند؛ هیچ outbox خصوصی برای A ساخته نشود.
+4. پس از group G → private B، submit فقط به B ارسال شود و هیچ ارسال گروهی باقی نماند.
+5. reconnect در private فقط private را reconcile کند؛ reconnect در group فقط group را؛ هیچ پاسخ خصوصی در messageList گروه ظاهر نشود.
+6. اگر حین await ارسال، کاربر به گفتگوی دیگری رفت، پاسخ قدیمی نباید composer یا messageList جدید را تغییر دهد.
+7. logout/account switch باید controller، channelها، draftهای متعلق به حساب قبلی و عملیات async همان حساب را ایمن reset کند.
+8. شکست یک ماژول ضروری مانع FarnazBoot شود؛ شکست ماژول اختیاری مطابق fallback مستند رفتار کند.
+9. یک submit و یک Enter نباید دو مسیر ارسال را اجرا کنند؛ تست باید تعداد invocationها را بشمارد، نه صرفاً وجود رشته‌ها را در فایل.
+
+## ۳.۷ تحقیق و منابع معتبر گام ۳
+
+1. **MDN — addEventListener**: listenerهای addEventListener مستقل‌اند و با `signal` می‌توان آن‌ها را در یک چرخه عمر حذف کرد.
+   - https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener
+2. **MDN — DOM Events**: تفاوت handler property مثل `onsubmit` با listenerهای addEventListener و ترتیب dispatch را توضیح می‌دهد.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Document_Object_Model/Events
+3. **MDN — AbortSignal**: الگوی cancellation و پاک‌سازی listenerها/کار async.
+   - https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal
+4. **Redux — Single Source of Truth**: هر داده مشترک باید یک محل authoritative داشته باشد؛ selectorها مصرف‌کننده state را از تکرار منطق حفظ می‌کنند. اینجا فقط اصل معماری اقتباس می‌شود، نه الزام به نصب Redux.
+   - https://redux.js.org/tutorials/fundamentals/part-2-concepts-data-flow
+5. **Stately/XState — Transitions and Guards**: transition قطعی با event و guard همگام/خالص؛ برای جلوگیری از stateهای نامعتبر و تعریف مسیرهای مجاز.
+   - https://stately.ai/docs/xstate/v5/transitions
+   - https://stately.assurant.com/docs/xstate/v5/guards
+6. **Stately/XState — Graph paths**: مدل state machine می‌تواند مسیرهای آزمون را برای پوشش transitionها تولید کند؛ در HAN فعلاً می‌توان همین روش را دستی/با تست ساده پیاده کرد.
+   - https://prod.stately.ai/docs/xstate/v5/graph
+
+## ۳.۸ پیشنهاد نهایی و وضعیت تصمیم
+
+- پیشنهاد اصلی: **گزینه B، توسعه تدریجی کنترلرهای سبک بومی؛ بدون Redux/XState و بدون بازنویسی کلی.**
+- دلیل: ریشه مشکلات فعلی چندگانگی مالکیت است، نه کمبود یک کتابخانه state management. گزینه B مستقیماً مالکیت state، submit، Enter، reconnect و module readiness را حل می‌کند و هزینه/ریسک کمتری دارد.
+- ترتیب اجرای پیشنهادی بعد از تصویب:
+  1. تست‌های regression برای dual submit و reconnect/group نوشته شوند.
+  2. ConversationController authoritative شود و generation/subscribe اضافه شود.
+  3. ComposerCoordinator با یک submit/Enter handler معرفی شود.
+  4. RecoveryCoordinator یکپارچه شود.
+  5. readiness قرارداد ماژول‌ها اضافه شود.
+  6. بعد از هر بخش، CI و تست رفتاری اجرا شود.
+- وضعیت: تحقیق و طرح معماری آماده است؛ **هنوز تصویب کاربر یا تغییر کد انجام نشده است.**
+- گام ۳ فقط پس از انتخاب/تصویب طرح نهایی کامل می‌شود. هیچ کد اجرایی در این مرحله تغییر نکرده است.
