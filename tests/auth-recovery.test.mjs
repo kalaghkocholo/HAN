@@ -6,7 +6,6 @@ import vm from "node:vm";
 const source=fs.readFileSync(new URL("../js/core.js",import.meta.url),"utf8");
 const match=source.match(/^function isAuthRecoveryCallback\(\)\{[^\\n]*\}$/m);
 assert.ok(match,"core.js must define the recovery callback helper");
-const detectRecovery=vm.runInNewContext("("+match[0]+")",{URL,window:{location:{href:"https://example.test/HAN/"}}});
 
 test("recognizes the HAN password recovery marker",()=>{
   for(const href of [
