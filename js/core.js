@@ -2996,6 +2996,12 @@ async function refreshConversationList(){
         document.body.dataset.authState="guest";
         setConnectionBanner("",false);
         setStatus("profileStatus","");
+        const authDiagnostic=window.FarnazAuthStorage?.getDiagnostics?.("sb-iemykhluluoymsbqpjsn-auth-token");
+        const diagnosticText=authDiagnostic
+          ?("گزارش بررسی نشست: منبع="+authDiagnostic.selectedSource+
+            "؛ localStorage="+(authDiagnostic.local.present?(authDiagnostic.local.validShape?"موجود و قابل‌خواندن":"موجود اما ساختار نامعتبر"):"خالی")+
+            "؛ Cookie="+(authDiagnostic.cookie.complete?(authDiagnostic.cookie.session.validShape?"کامل و قابل‌خواندن":"کامل اما ساختار نامعتبر"):"ناقص یا موجود نیست"))
+          :"گزارش ذخیره‌سازی نشست در دسترس نیست.";
         if(isAuthRecoveryCallback()){
           openLogin();
           setStatus("authStatus",english
@@ -3004,7 +3010,9 @@ async function refreshConversationList(){
         }else{
           // Guests land directly on the login/register screen; there is no welcome page.
           openSignup();
+          setStatus("authStatus",diagnosticText,true);
         }
+        console.warn("HAN auth diagnostic: getSession returned no session",authDiagnostic);
         return;
       }
       sessionRestoreNeedsRetry=false;
@@ -3073,6 +3081,16 @@ async function refreshConversationList(){
         :"بازیابی نشست ورود کامل نشد. اتصال را بررسی کن و دوباره برای ورود تلاش کن.");
       // Keep the authentication screen available even when session restoration fails.
       openSignup();
+      const authDiagnostic=window.FarnazAuthStorage?.getDiagnostics?.("sb-iemykhluluoymsbqpjsn-auth-token");
+      const safeErrorName=String(error?.name||"Error").slice(0,40);
+      const safeErrorStatus=Number(error?.status||error?.statusCode||error?.cause?.status||0)||"نامشخص";
+      setStatus("authStatus",
+        "بازیابی نشست ناموفق بود. خطا: "+safeErrorName+"؛ وضعیت: "+safeErrorStatus+
+        (authDiagnostic?"؛ منبع ذخیره: "+authDiagnostic.selectedSource+
+          "؛ localStorage: "+(authDiagnostic.local.present?(authDiagnostic.local.validShape?"معتبر از نظر ساختار":"ساختار نامعتبر"):"خالی")+
+          "؛ Cookie: "+(authDiagnostic.cookie.complete?(authDiagnostic.cookie.session.validShape?"کامل":"ساختار نامعتبر"):"ناقص/خالی"):"؛ گزارش ذخیره‌سازی موجود نیست."),
+        true);
+      console.warn("HAN auth diagnostic: session restoration failed",{name:safeErrorName,status:safeErrorStatus,code:String(error?.code||""),storage:authDiagnostic});
       if(/refresh token.*(invalid|not found|expired)|invalid refresh token|session not found/i.test(String(error?.message||""))){
         try{if(client)await client.auth.signOut({scope:"local"});}catch(_){}
       }
