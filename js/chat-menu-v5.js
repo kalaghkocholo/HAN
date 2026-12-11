@@ -453,7 +453,7 @@ function dismissMessageMenus(except=null){
   if(!except)clearMessageActionOverlay();
 }
 document.addEventListener("pointerdown",event=>{
-  if(event.target.closest(".message-tools"))return;
+  if(event.target.closest(".message-tools,.forward-recipient-overlay"))return;
   dismissMessageMenus();
   if(messageSelectionMode&&!event.target.closest(".message, #selectionToolbar"))exitMessageSelection();
 });
@@ -618,35 +618,68 @@ async function forwardSelectedMessages(){
   try{
     const {data,error}=await getClient().from("messages").select("id,body,message_type,attachment_path,attachment_name,attachment_mime,attachment_size").in("id",[...selectedMessageIds]).order("created_at");
     if(error)throw error;
-    const {data:all,error:e}=await getClient().from("messages").select("sender_id,receiver_id,created_at").or("sender_id.eq."+currentUser.id+",receiver_id.eq."+currentUser.id).order("created_at",{ascending:false}).limit(1000);
-    if(e)throw e;
+    const {data:all,error:historyError}=await getClient().from("messages").select("sender_id,receiver_id,created_at").or("sender_id.eq."+currentUser.id+",receiver_id.eq."+currentUser.id).order("created_at",{ascending:false}).limit(1000);
+    if(historyError)throw historyError;
     const {data:savedContacts,error:contactError}=await getClient().from("contacts").select("contact_user_id").eq("user_id",currentUser.id);
     if(contactError)throw contactError;
     const ids=[...new Set([...(all||[]).map(m=>m.sender_id===currentUser.id?m.receiver_id:m.sender_id),...(savedContacts||[]).map(c=>c.contact_user_id)].filter(id=>id&&id!==currentUser.id&&id!==currentChatUser?.user_id))];
     if(!ids.length)throw new Error(english?"No other conversation to forward to.":"گفتگوی دیگری برای فوروارد وجود ندارد.");
     const profiles=await Promise.all(ids.map(id=>getContactProfile(id).catch(()=>null)));
-    const labels=ids.map((id,i)=>(i+1)+". "+(profiles[i]?.display_name||ids[i].slice(0,8))).join("\\n");
-    const choice=Number(prompt((english?"Choose destination by number:\\n":"شماره مقصد را انتخاب کن:\\n")+labels));
-    if(!Number.isInteger(choice)||choice<1||choice>ids.length)return;
-    const receiverId=ids[choice-1],client=getClient();
-    for(const m of data||[]){
+    if(!currentUser)return;
+    showForwardRecipientPicker(ids,profiles,data||[]);
+  }catch(e){alert((english?"Forward failed: ":"فوروارد ناموفق بود: ")+e.message);}
+}
+function showForwardRecipientPicker(ids,profiles,messages){
+  document.querySelector(".forward-recipient-overlay")?.remove();
+  const overlay=document.createElement("div");overlay.className="forward-recipient-overlay";
+  Object.assign(overlay.style,{position:"fixed",inset:"0",zIndex:"10050",display:"flex",alignItems:"flex-end",justifyContent:"center",padding:"12px",background:"rgba(0,0,0,.48)",backdropFilter:"blur(2px)",WebkitBackdropFilter:"blur(2px)"});
+  const panel=document.createElement("section");panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label",english?"Forward to contact":"فوروارد به مخاطب");
+  Object.assign(panel.style,{width:"min(100%,520px)",maxHeight:"min(78dvh,680px)",display:"flex",flexDirection:"column",overflow:"hidden",borderRadius:"20px 20px 16px 16px",background:"var(--surface-color,var(--card-bg,#fff))",color:"var(--text-color,inherit)",boxShadow:"0 16px 50px rgba(0,0,0,.28)",padding:"16px",paddingBottom:"max(16px,env(safe-area-inset-bottom))"});
+  const heading=document.createElement("div");Object.assign(heading.style,{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"12px",marginBottom:"12px"});
+  const title=document.createElement("strong");title.textContent=english?"Forward message to":"ارسال پیام به مخاطب";title.style.fontSize="17px";
+  const close=document.createElement("button");close.type="button";close.textContent="×";close.setAttribute("aria-label",english?"Cancel":"لغو");Object.assign(close.style,{width:"36px",height:"36px",border:"0",borderRadius:"50%",fontSize:"24px",background:"var(--surface-secondary,rgba(128,128,128,.14))",color:"inherit"});
+  const search=document.createElement("input");search.type="search";search.placeholder=english?"Search contacts":"جستجوی مخاطب";search.autocomplete="off";Object.assign(search.style,{width:"100%",boxSizing:"border-box",minHeight:"44px",padding:"10px 13px",marginBottom:"10px",border:"1px solid var(--border-color,rgba(128,128,128,.28))",borderRadius:"12px",background:"var(--input-bg,transparent)",color:"inherit",font:"inherit",fontSize:"16px"});
+  const list=document.createElement("div");Object.assign(list.style,{overflowY:"auto",overscrollBehavior:"contain",display:"flex",flexDirection:"column",gap:"5px",minHeight:"80px"});
+  let closed=false;
+  const finish=()=>{if(closed)return;closed=true;document.removeEventListener("keydown",onKey);overlay.remove();exitMessageSelection();};
+  const onKey=e=>{if(e.key==="Escape")finish();};
+  close.onclick=finish;overlay.addEventListener("click",event=>{if(event.target===overlay)finish();});
+  const render=()=>{
+    const query=search.value.trim().toLocaleLowerCase();list.replaceChildren();let shown=0;
+    ids.forEach((id,index)=>{
+      const profile=profiles[index]||{},name=profile.display_name||profile.full_name||profile.username||id.slice(0,8),phone=profile.phone||profile.phone_number||"";
+      if(query&&!String(name+" "+phone+" "+id).toLocaleLowerCase().includes(query))return;shown++;
+      const button=document.createElement("button");button.type="button";Object.assign(button.style,{display:"flex",alignItems:"center",gap:"12px",width:"100%",minHeight:"60px",padding:"9px 10px",border:"0",borderRadius:"12px",background:"transparent",color:"inherit",textAlign:"start",font:"inherit",cursor:"pointer"});
+      const avatar=document.createElement("span");avatar.textContent=String(name).trim().charAt(0).toUpperCase()||"•";Object.assign(avatar.style,{width:"42px",height:"42px",flex:"0 0 42px",display:"grid",placeItems:"center",borderRadius:"50%",background:"var(--surface-secondary,rgba(128,128,128,.14))",fontWeight:"700"});
+      const copy=document.createElement("span");Object.assign(copy.style,{display:"flex",flexDirection:"column",gap:"3px",minWidth:"0"});
+      const label=document.createElement("strong");label.textContent=name;label.style.fontSize="14px";
+      const sub=document.createElement("small");sub.textContent=phone||id.slice(0,12);sub.style.opacity=".65";
+      copy.append(label,sub);button.append(avatar,copy);
+      button.addEventListener("click",async()=>{if(closed)return;button.disabled=true;button.style.opacity=".55";try{await sendForwardedMessages(messages,id);finish();}catch(error){button.disabled=false;button.style.opacity="1";alert((english?"Forward failed: ":"فوروارد ناموفق بود: ")+error.message);}});
+      list.appendChild(button);
+    });
+    if(!shown){const empty=document.createElement("p");empty.textContent=english?"No matching contacts.":"مخاطبی پیدا نشد.";empty.style.textAlign="center";empty.style.opacity=".65";list.appendChild(empty);}
+  };
+  search.addEventListener("input",render);heading.append(title,close);panel.append(heading,search,list);overlay.append(panel);document.body.append(overlay);document.addEventListener("keydown",onKey);render();
+}
+async function sendForwardedMessages(messages,receiverId){
+  const client=getClient(),uploadedPaths=[];
+  try{
+    for(const m of messages){
       let path=null;
       if(m.attachment_path){
         const {data:blobData,error:downloadError}=await client.storage.from("chat-attachments").download(m.attachment_path);
         if(downloadError)throw downloadError;
         const ext=(m.attachment_name||"photo").split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"")||"img";
         path=currentUser.id+"/"+crypto.randomUUID()+"."+ext;
-        const {error:uploadError}=await client.storage.from("chat-attachments").upload(path,blobData,{contentType:m.attachment_mime||blobData.type||"image/jpeg",upsert:false});
-        if(uploadError)throw uploadError;
+        const {error:uploadError}=await client.storage.from("chat-attachments").upload(path,blobData,{contentType:m.attachment_mime||blobData.type||"application/octet-stream",upsert:false});
+        if(uploadError)throw uploadError;uploadedPaths.push(path);
       }
-      const {error:sendError}=await client.from("messages").insert({
-        sender_id:currentUser.id,receiver_id:receiverId,body:m.body||null,message_type:m.message_type||"text",
-        attachment_path:path,attachment_name:m.attachment_name,attachment_mime:m.attachment_mime,attachment_size:m.attachment_size
-      });
-      if(sendError){if(path)await client.storage.from("chat-attachments").remove([path]);throw sendError;}
+      const {error:sendError}=await client.from("messages").insert({sender_id:currentUser.id,receiver_id:receiverId,body:m.body||null,message_type:m.message_type||"text",attachment_path:path,attachment_name:m.attachment_name,attachment_mime:m.attachment_mime,attachment_size:m.attachment_size});
+      if(sendError)throw sendError;
     }
     exitMessageSelection();alert(english?"Messages forwarded.":"پیام‌ها فوروارد شدند.");
-  }catch(e){alert((english?"Forward failed: ":"فوروارد ناموفق بود: ")+e.message);}
+  }catch(error){if(uploadedPaths.length)await client.storage.from("chat-attachments").remove(uploadedPaths);throw error;}
 }
 let messageSubscriptionSetupPromise=null,messageSubscriptionUserId=null;
 async function subscribeToMessages(){
