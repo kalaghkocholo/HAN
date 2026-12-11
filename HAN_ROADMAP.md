@@ -119,3 +119,96 @@
 ## نقطه ادامه
 
 در ادامه، گام ۱ را با خواندن کامل entry pointها، CSSهای مرتبط با composer/keyboard، ماژول‌های core و spaces و chat-menu، و مسیرهای auth و service worker تکمیل کن. سپس نمودار وابستگی و جدول «قابلیت ← مالک ← state ← eventها ← تست» بساز. قبل از هر تغییر اجرایی، پیشنهادها و اثرشان را برای تأیید کاربر ارائه کن.
+
+
+## نتایج تکمیلی بررسی معماری و تحقیق گام ۱ ـ 2026-12-11
+
+### نقشه فعلی ماژول‌ها و مالکیت تقریبی
+
+| بخش | فایل/نقطه ورود | مسئولیت مشاهده‌شده | وابستگی مهم / ریسک |
+|---|---|---|---|
+| پوسته و DOM | `index.html` | ساختار صفحات، فرم مشترک گفتگو، بارگذاری SDK و ماژول‌ها | DOM مشترک میان private/group/channel |
+| راه‌اندازی و احراز هویت | `js/core.js` | ساخت Supabase client، نشست، پروفایل، ناوبری، مخاطبان، حضور و وضعیت خصوصی | فایل بزرگ و مالک چندین state سراسری |
+| نگهداری نشست | `js/auth-storage.js` | storage سفارشی cookie-first با localStorage به‌عنوان مسیر پشتیبان/همگام | به سیاست کوکی و رفتار WebKit وابسته؛ آزمون مرورگر واقعی لازم |
+| داده محلی | `js/local-store.js` | IndexedDB: پیام‌ها، draft، snapshot، outbox، فایل موقت و عکس مخاطب | باید در برابر logout، quota و خرابی DB مقاوم بماند |
+| مدل پیام خصوصی | `js/private-chat-model.js` | ترتیب پیام، ادغام بدون تکرار، cursor و صفحه‌بندی | منطق خالص و مناسب آزمون واحد |
+| هاب گفتگوی خصوصی | `js/private-chat-hub.js` | اطلاعات مخاطب، محتوای مشترک، عکس اختصاصی و مدیریت گفتگو | به state سراسری core وابسته |
+| منوی پیام و ارسال خصوصی | `js/chat-menu-v5.js` | نمایش پیام خصوصی، واکنش، reply/edit/delete، forward، outbox و ارسال خصوصی | listener ارسال خصوصی روی فرم مشترک نصب می‌شود |
+| گروه و کانال | `js/spaces.js` | ساخت/عضویت/مدیریت فضا، پیام‌ها، حضور و ارسال گروهی | برای همان فرم و textarea مشترک handler جدا نصب می‌کند |
+| viewport گفتگو | `js/chat-viewport-controller.js` | اندازه viewport، تشخیص keyboard و اندازه header/composer | تست فعلی شبیه‌سازی است، نه Safari واقعی |
+| تماس قدیمی | `js/calls.js` | مسیر تماس WebRTC خصوصی | مسیر پیش‌فرض موجود |
+| تماس LiveKit | `js/livekit-*.js` | مسیر جایگزین LiveKit و اجزای session/controller/UI | بارگذاری مشروط؛ شرط pilot و جلوگیری از هم‌زمانی باید تا انتها ردیابی شود |
+| انتشار PWA | `service-worker.js`, `manifest.webmanifest` | cache پوسته، navigation، به‌روزرسانی، push و standalone | نصب cache جدید به موفقیت همه منابع SHELL وابسته است |
+| build | `scripts/build.mjs` | minify جداگانه فایل‌های JS/CSS برای `dist/` | اسکریپت‌ها classic/global می‌مانند؛ bundle/module isolation ندارند |
+
+### یافته مهم: مالکیت مشترک composer و ارسال private/group
+
+این مورد اکنون با خواندن مسیر واقعی کد دقیق‌تر شد:
+
+- `js/chat-menu-v5.js` یک listener دائمی `submit` روی `#sendMessageForm` ثبت می‌کند که `sendMessage` خصوصی را اجرا می‌کند.
+- `js/spaces.js` در `wire()`، همان فرم را با `onsubmit=send` به ارسال گروه/کانال متصل می‌کند.
+- کنترلر مرکزی `FarnazConversationController.openSpace()` نوع گفتگو را به `space` تغییر می‌دهد، اما `currentChatUser` خصوصی را پاک یا بی‌اعتبار نمی‌کند.
+- تابع `sendMessage` خصوصی فقط `currentUser` و `currentChatUser` را بررسی می‌کند و پیش از ارسال، نوع فعلی گفتگو را از کنترلر مرکزی نمی‌سنجد.
+- بنابراین اگر کاربر ابتدا یک گفتگوی خصوصی را باز کرده و سپس گروه/کانال را باز کند، مسیر submit مشترک می‌تواند هر دو handler را اجرا کند: مسیر خصوصی با مخاطب قبلی و مسیر گروه با فضای فعال. این یک مسیر معیوب قابل استنتاج مستقیم از کد است؛ رخداد واقعی و شرایط دقیق آن باید با آزمون رفتاری تأیید شود.
+- هر دو ماژول برای Enter نیز handler مستقل دارند که `requestSubmit()` را فراخوانی می‌کنند؛ این یعنی رویداد Enter نیز دو مالک دارد و می‌تواند submit تکراری ایجاد کند، هرچند guardهای فعلی بخشی از ارسال تکراری را متوقف می‌کنند.
+- **نتیجه معماری پیشنهادی برای گام ۳:** فرم و textarea فقط یک مالک داشته باشند؛ submit و Enter یک بار مدیریت شوند و handler بر اساس نوع گفتگو در `FarnazConversationController` به private یا space dispatch کند. هر مسیر ارسال باید علاوه بر شناسه حساب، شناسه و نوع گفتگوی آغازکننده را تا پایان عملیات اعتبارسنجی کند.
+- وضعیت: «پیشنهاد تحقیق‌شده»؛ هنوز تصویب/اجرا نشده است.
+
+### Startup و مدیریت خطا
+
+- ترتیب بارگذاری فعلی: Supabase SDK ← core ← viewport controller ← private model ← private hub ← chat menu ← spaces ← calls ← (در صورت فعال بودن pilot) اجزای LiveKit ← سپس `FarnazBoot()`.
+- این ترتیب کمک می‌کند listenerهای ماژول‌ها پیش از restore نشست نصب شوند.
+- در صورت شکست دریافت یکی از feature scriptها، loader خطا را ثبت می‌کند اما سپس به ماژول بعدی می‌رود و در پایان همچنان `FarnazBoot()` را اجرا می‌کند. در نتیجه ممکن است برنامه با بخشی از قابلیت‌ها غایب، ولی با نشست بازیابی‌شده بالا بیاید. این رفتار باید در گام ۲/۳ تصمیم‌گیری شود: آیا ماژول حیاتی باید startup را متوقف کند و آیا ماژول اختیاری باید degraded mode شفاف داشته باشد؟
+- خطای runtime یک feature نیز الزاماً جلوی رویداد load و اجرای boot را نمی‌گیرد؛ گزارش خطا در صفحه ذخیره می‌شود، اما سازوکار فعلی همه وابستگی‌های featureها را به‌صورت قراردادی اعتبارسنجی نمی‌کند.
+
+### نشست و ذخیره‌سازی در iOS
+
+- تنظیمات Supabase در core: `persistSession=true`، `autoRefreshToken=true`، `detectSessionInUrl=true`، `flowType=pkce` و storage سفارشی.
+- `auth-storage.js` نشست را ابتدا از کوکی‌های chunk شده می‌خواند، در صورت نبودن از localStorage استفاده می‌کند و در حالت نوشتن هر دو مسیر را به‌روز می‌کند. کوکی‌ها با `SameSite=Lax` و در HTTPS با `Secure` نوشته می‌شوند؛ مقدار کوکی برای جاوااسکریپت قابل خواندن است.
+- تست `auth-storage.test.mjs` شبیه‌سازی storage است: round-trip کوکی chunk شده، بازیابی پس از پاک شدن localStorage و مهاجرت localStorage به کوکی را می‌سنجد. این تست، Supabase واقعی یا Safari/PWA واقعی را اجرا نمی‌کند.
+- مستندات رسمی WebKit می‌گویند از iOS/iPadOS 17.2 هنگام Add to Home Screen کوکی‌های موجود سایت به web app منتقل می‌شوند، اما localStorage و سایر داده‌های سایت منتقل نمی‌شوند؛ پس از نصب نیز داده‌های مرورگر و web app از هم جدا می‌مانند. این موضوع از انتخاب کوکی برای انتقال وضعیت اولیه پشتیبانی می‌کند، اما پایداری کوکی پس از نصب باید روی دستگاه و نسخه iOS واقعی آزمایش شود.
+- Supabase توضیح می‌دهد refresh token یک‌بارمصرف است و supabase-js هنگام مخفی بودن صفحه refresh خودکار را متوقف و پس از visible شدن از سر می‌گیرد. بنابراین آزمون نشست باید شامل suspend/resume، چند بار foreground/background و بازیابی پس از بسته‌شدن کامل باشد.
+- ذخیره کوکی با جاوااسکریپت به معنی HttpOnly نیست؛ نباید ادعا شود توکن در برابر XSS غیرقابل دسترسی است. هرگونه تغییر storage باید همراه با threat model و بررسی CSP/XSS انجام شود.
+
+### Service Worker و انتشار
+
+- cache پوسته `farnaz-shell-v321` است و در `index.html`، `chat-viewport.css` نسخه `20261107-viewport1` دارد، درحالی‌که controller JS نسخه `20261211-keyboard-anchor1` است. این mismatch اثبات‌کننده باگ نیست، اما نسخه‌بندی ناهماهنگ مانع تشخیص مطمئن cache skew می‌شود.
+- `install` همه فایل‌های SHELL را با `cache.addAll()` در یک زنجیره دریافت می‌کند. طبق مستندات MDN، اگر promise مربوط به `waitUntil()` رد شود، نصب Service Worker شکست می‌خورد و worker جدید کنار گذاشته می‌شود؛ پس یک فایل ناموجود/ناموفق می‌تواند کل به‌روزرسانی را متوقف کند.
+- worker پس از نصب `skipWaiting()` و در activate، `clients.claim()` را اجرا می‌کند و cacheهای قدیمی را پاک می‌کند. باید این رفتار با صفحه‌های باز و نسخه‌های قبلی به‌صورت عملی آزموده شود.
+- استراتژی navigation، network-first با timeout چهار ثانیه و fallback به cache است؛ assetهای کد stale-while-revalidate هستند.
+- `manifest.webmanifest` حالت `standalone` دارد و `index.html` نیز metaهای iOS web app و viewport-fit را تنظیم می‌کند.
+
+### آزمون‌ها و CI
+
+- تست‌های موجود در مخزن: auth storage، viewport controller، service worker، private chat model، private message outbox و پنج تست مربوط به LiveKit؛ در مجموع ۹ فایل تست.
+- workflow فعلی روی push به `main` و pull request اجرا می‌شود؛ syntax، validation ایستا، تست‌ها، type-check و build را اجرا می‌کند.
+- پس از ثبت این سند، اجرای Validate و GitHub Pages در commit `458a4ac1752b03a9a41257481c24705c9069a0cd` با نتیجه success گزارش شده است. این فقط سلامت pipeline و انتشار فایل‌ها را نشان می‌دهد، نه عملکرد واقعی روی iPhone.
+- خلأ مهم: آزمون integration برای مالکیت composer/submit خصوصی-گروهی، آزمون end-to-end Supabase session در PWA واقعی و آزمون Safari keyboard وجود ندارد.
+
+### تحقیق فنی تکمیلی و منابع
+
+1. **WebKit — Safari 17.2 features (official)**: کوکی‌ها هنگام Add to Home Screen به web app منتقل می‌شوند؛ localStorage منتقل نمی‌شود و پس از نصب storage جداست.
+   - https://webkit.org/blog/14787/webkit-features-in-safari-17-2/
+2. **Apple — Safari 17.2 Release Notes**: قابلیت کپی کوکی هنگام ذخیره وب‌سایت در Home Screen را ثبت می‌کند.
+   - https://developer.apple.com/documentation/safari-release-notes/safari-17_2-release-notes
+3. **WebKit — Storage Policy**: quota، eviction، Storage API و درخواست persistent storage را توضیح می‌دهد؛ persistent storage باید با `persisted()` و `persist()` سنجیده شود و quota تضمین‌شده نیست.
+   - https://webkit.org/blog/14403/updates-to-storage-policy/
+4. **Supabase — User Sessions**: چرخه access/refresh token، یک‌بارمصرف بودن refresh token و توقف/ادامه auto-refresh در background/foreground.
+   - https://supabase.com/docs/guides/auth/sessions
+5. **Supabase — JavaScript Auth Overview**: رفتار پیش‌فرض persistSession و قرارداد storage سفارشی.
+   - https://supabase.com/docs/reference/javascript/auth
+6. **MDN — Using Service Workers**: چرخه install/activate، update و cache versioning.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers
+7. **MDN — ExtendableEvent.waitUntil()**: reject شدن promise نصب باعث شکست نصب worker می‌شود.
+   - https://developer.mozilla.org/en-US/docs/Web/API/ExtendableEvent/waitUntil
+8. **MDN — Cache.addAll()**: پاسخ ناموفق/غیر 2xx موجب شکست addAll می‌شود.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Cache/addAll
+9. **Telegram — Client-Side Optimization**: quick acknowledgement و تطبیق شناسه پیام با پیام سرور پس از اختلال؛ الگوی الهام برای جلوگیری از ارسال تکراری و reconciliation، نه لزوماً پیاده‌سازی عین MTProto.
+   - https://core.telegram.org/api/optimisation
+
+### وضعیت و نقطه ادامه پس از بررسی تکمیلی
+
+- گام ۱ همچنان «در حال انجام» است؛ نقشه سطح بالای ماژول‌ها و چند مسیر پرریسک شناسایی شده، اما audit کامل CSS، تماس‌ها، startup dependency contracts و جدول نهایی مالکیت تمام eventها هنوز لازم است.
+- ریسک با اولویت بسیار بالا: dual submit در composer خصوصی/گروهی به‌علت دو مالک submit و باقی ماندن currentChatUser خصوصی هنگام باز کردن space.
+- ریسک با اولویت بالا: startup نیمه‌کاره پس از شکست feature script؛ ناهماهنگی version query رشته‌های CSS/JS/SW؛ فقدان آزمون واقعی Safari/iOS.
+- در ادامه گام ۱، جدول کامل «قابلیت ← مالک ← state ← eventها ← تست» و audit CSS/تماس‌ها را تکمیل کن؛ سپس گام ۲ را با نمودار جریان startup و جریان‌های کاربر آغاز کن. هیچ کد اجرایی را بدون تأیید جداگانه کاربر تغییر نده.
