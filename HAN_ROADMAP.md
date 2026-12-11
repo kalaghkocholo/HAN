@@ -38,7 +38,7 @@
 | گام | عنوان | خروجی مورد انتظار | وضعیت |
 |---|---|---|---|
 | ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
-| ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | در حال انجام |
+| ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | تکمیل‌شده ـ نقشه جریان ایستا |
 | ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در انتظار |
 | ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
 | ۵ | رابط کاربری و تعاملات آیفون | تجربه صحیح keyboard، viewport، safe area، لمس، پیمایش و حالت standalone | در انتظار |
@@ -459,3 +459,24 @@ flowchart TD
 - ریسک جدید با اولویت بالا: فضای باز پس از reconnect به‌صورت صریح reconcile نمی‌شود و status callback کانال space ثبت نشده است.
 - ریسک متوسط/بالا: listener رسمی `onAuthStateChange` در کد اپ مشاهده نشد؛ باید در گام ۴ تصمیم‌گیری شود.
 - گام ۲ هنوز در حال انجام است؛ برای تکمیل باید sequence کامل back/navigation، restore روی pageshow، و همه callbackهای group/call هنگام account switch با بررسی جزئی‌تر تأیید شوند. هیچ کد اجرایی تغییر نکرده است.
+
+
+### تکمیل نهایی گام ۲ ـ مسیر بازگشت، رویدادهای lifecycle و مالکیت reconnect
+
+- خروج از چت از `backFromChat()` انجام می‌شود. اگر کنترلر نوع `space` داشته باشد، `FarnazConversationController.back()`، closer ثبت‌شده در spaces را اجرا می‌کند و سپس مقصد بازگشت را به `navigate()` می‌دهد.
+- `navigate()` رویداد داخلی `farnaz:navigate` را dispatch می‌کند. `spaces.js` در صورت خروج از `chatPage` و وجود فضای فعال، controller.back() را اجرا می‌کند؛ closer گروه channel را حذف، ضبط صوت را متوقف و UI مشترک composer را بازنشانی می‌کند.
+- رویداد `farnaz-auth-user` از `showUser()` و `showGuest()` منتشر می‌شود. در logout، `showGuest()` currentUser و currentChatUser را null می‌کند؛ `spaces.js` controller را reset، channel را حذف و state/draftهای کاربر را پاک می‌کند؛ `calls.js` نیز user/channel تماس را تغییر می‌دهد.
+- `chat-menu-v5.js` روی `online` و `visibilitychange`، `recoverConnection()` را اجرا می‌کند. `core.js` نیز روی online، `scheduleReconnect()` را زمان‌بندی می‌کند. guardهای `recoveryInProgress` و `messageSubscriptionSetupPromise` از بخش زیادی از اجرای هم‌زمان جلوگیری می‌کنند، اما دو نقطه ورود برای orchestration اتصال وجود دارد؛ مالک واحد reconnect باید در گام ۳ مشخص شود.
+- `chat-viewport-controller.js` رویداد `pageshow` را برای sync هندسه viewport دریافت می‌کند؛ اما در core/chat recovery، listener صریح pageshow مشاهده نشد. بازیابی واقعی در resume باید با visibilitychange/online و pageshow روی iOS آزمایش شود.
+- `spaces.js` در حال حاضر برای channel فضای باز status callback در `.subscribe()` ندارد و listener اختصاصی online/visibility برای reconcile پیام‌های فضای فعال هم ندارد.
+- `calls.js` به رویداد داخلی auth گوش می‌دهد؛ در حالت LiveKit، مسیر legacy channel و UI را teardown/hide و `FarnazLiveKitCallUI.setUser()` را فراخوانی می‌کند. در حالت legacy، channel قبلی حذف و channel جدید user-specific ساخته می‌شود.
+- مسیر فعلی فوروارد در کد یک modal/overlay انتخاب مخاطب است، نه فرم ورود شماره تلفن؛ با این حال قبل از نمایش picker حالت selection و toolbar فعال می‌شود. رفتار نهایی روی دستگاه باید با خواسته کاربر مقایسه شود.
+- loader برای core، وجود قرارداد `FarnazBoot` را بررسی می‌کند؛ برای feature scriptهای بعدی قرارداد readiness مشابهی ندارد و در خطای بارگذاری یک feature، ادامه زنجیره ممکن است. این موضوع در گام ۳ به قرارداد module readiness منتقل می‌شود.
+
+### معیار عبور از گام ۲
+
+- جریان Startup، auth/restore/logout، private, group/channel، forward، calls، reconnect و PWA update به همراه ورودی‌ها و stateهای مهم مستند شد.
+- مسیرهای بازگشت و رویدادهای auth/navigation/lifecycle بررسی شدند.
+- دو ریسک اصلی reconnect ثبت شدند: اجرای refresh خصوصی در حالت space و نبود reconcile صریح فضای فعال.
+- وضعیت گام ۲: **تکمیل‌شده از نظر نقشه و ممیزی ایستا**؛ صحت runtime همچنان به آزمون‌های گام ۱۰ وابسته است.
+- گام بعد: **گام ۳ ـ مالکیت قابلیت‌ها و وضعیت مشترک**؛ هدف طراحی قرارداد واحد برای conversation state، composer، event ownership، reconnect، module readiness و lifecycle است. قبل از هر تغییر اجرایی، طرح به کاربر ارائه و تأیید گرفته شود.
