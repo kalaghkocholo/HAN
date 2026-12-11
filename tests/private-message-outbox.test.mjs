@@ -81,7 +81,7 @@ function harness(options = {}) {
       }
       throw new Error("Unexpected table " + table);
     },
-    storage: { from() { return { async upload(path, file) { events.push(["upload", path, file.size]); return uploadBehavior(path, file, events); } }; } }
+    storage: { from() { return { async upload(path, file) { events.push(["upload", path, file?.byteLength ?? file?.size ?? 0]); return uploadBehavior(path, file, events); } }; } }
   };
   const sandbox = {
     window: { FarnazLocalStore: store },
@@ -138,6 +138,21 @@ test("an interrupted attachment upload keeps the record and retries with the sam
   assert.equal(app.database.length, 1);
   assert.equal(app.database[0].attachment_path, "user-a/file-1.webm");
   assert.equal(app.events.filter(event => event[0] === "upload").length, 4);
+});
+
+test("an empty durable attachment is not uploaded and does not block later text messages", async () => {
+  const file = new Blob([], { type: "audio/webm" });
+  const app = harness({
+    records: [
+      makeRecord("voice-empty", { file, attachment_name: "voice.webm", attachment_mime: "audio/webm", attachment_size: 0, message_type: "file" }),
+      makeRecord("text-after-empty", { body: "next message", createdAt: 1001 })
+    ]
+  });
+  app.setUpload(async () => { throw new Error("upload must not be called for empty bytes"); });
+  await app.flush();
+  assert.deepEqual(app.records.map(record => record.id), ["voice-empty"]);
+  assert.deepEqual(app.database.map(row => row.id), ["text-after-empty"]);
+  assert.equal(app.events.filter(event => event[0] === "upload").length, 0);
 });
 
 test("a permanent attachment error keeps that file queued but does not block later text messages", async () => {
