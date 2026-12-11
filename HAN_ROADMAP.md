@@ -37,7 +37,7 @@
 
 | گام | عنوان | خروجی مورد انتظار | وضعیت |
 |---|---|---|---|
-| ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | در حال انجام |
+| ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
 | ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | در انتظار |
 | ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در انتظار |
 | ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
@@ -237,3 +237,47 @@
 - شمارش دقیق پوشه `tests/`: ۱۰ فایل تست.
 - آخرین workflowهای مخزن پس از ثبت roadmap روی commit `458a4ac`، Validate و Pages build/deployment را با conclusion=success گزارش کردند. commit بعدی مستندات معماری نیز اکنون در `main` ثبت شده است؛ این نتیجه‌ها را نباید به‌عنوان تأیید runtime آیفون تعبیر کرد.
 - شاخه‌های Git در پاسخ API فقط `main` را نشان می‌دهند. Branch protection در وضعیت فعلی فعال نیست؛ این موضوع برای تصمیم‌های آینده درباره محافظت از شاخه اصلی قابل بررسی است، اما در این گام تغییری اعمال نمی‌شود.
+
+
+### جدول نهایی مالکیت قابلیت‌ها، state، رویداد و آزمون ـ خروجی گام ۱
+
+| قابلیت | مالک فعلی/نقطه ورود | state اصلی مشاهده‌شده | رویدادها و مسیرهای ورودی | پوشش آزمون فعلی / خلأ |
+|---|---|---|---|---|
+| Startup و ترتیب بارگذاری | `index.html` loader، سپس `FarnazBoot` در core | `farnazBootStarted`، پرچم‌های startup error | script load/error/timeout، سپس `FarnazBoot()` | تست اختصاصی ترتیب و failure-mode وجود ندارد |
+| احراز هویت و نشست | `core.js` + `auth-storage.js` | `currentUser`، `farnazClient`، session storage | Supabase Auth، `farnaz-auth-user`، visibility/online برای retry | storage mock تست دارد؛ Supabase/PWA واقعی ندارد |
+| پروفایل و مخاطبان | `core.js` | profile request counters، contact caches، `currentUser` | فرم‌ها، input/click، auth event | عمدتاً static validation؛ integration test محدود |
+| انتخاب گفتگوی خصوصی | `core.js: openChat` | `currentChatUser`، `FarnazConversationController.current` | انتخاب contact، navigate | مدل پیام تست دارد؛ route integration ندارد |
+| مدل پیام خصوصی | `private-chat-model.js` | داده ورودی تابعی؛ بدون state پایدار | فراخوانی توابع merge/sort/cursor | `private-chat-model.test.mjs` |
+| نمایش/تعامل پیام خصوصی | `chat-menu-v5.js` | `messageSelectionMode`، `selectedMessageIds`، reply/edit state | click/pointerdown/keydown، message actions | تست رفتاری کامل DOM ندارد |
+| ارسال خصوصی و outbox | `chat-menu-v5.js` | outbox و fingerprint پیام، sender/receiver | submit فرم، Enter، online/visibility | `private-message-outbox.test.mjs`؛ تست فرم مشترک ندارد |
+| گروه و کانال | `spaces.js` | `active`، `spaces`، `sub`، `sendingMessage`، draft map | انتخاب فضا، submit فرم، Enter، realtime | تست end-to-end group send ندارد |
+| فوروارد | `chat-menu-v5.js` | `selectedMessageIds`، picker state | long press/context menu → Forward → query گیرندگان → picker | تست کامل مسیر و جامعیت گیرندگان ندارد |
+| viewport و keyboard | `chat-viewport-controller.js` | CSS variables، `keyboard-open`، baseline height | focusin/out، resize، orientationchange، pageshow، visualViewport resize/scroll | VM mock test دارد؛ Safari iOS واقعی ندارد |
+| ذخیره‌سازی محلی | `local-store.js` | IndexedDB stores، user generation، clear locks | فراخوانی API از core/chat modules | تست مستقل جامع local-store در فهرست فعلی نیست |
+| تماس | `calls.js` legacy؛ LiveKit modules در pilot | `activeCall`، `signedInUserId`، inbox channel؛ stateهای LiveKit | click start/accept/reject، `farnaz-auth-user`، Realtime | تست‌های واحد LiveKit دارد؛ integration کامل دو مسیر ندارد |
+| Service Worker | `service-worker.js`؛ registration از core | cache version و cache entries | install/activate/fetch/push/notificationclick | `service-worker.test.mjs` |
+| CSS/layout | `styles.css`، `spaces.css`، `chat-viewport.css`، `call-ui.css` | CSS cascade و class/attributeهای حالت | body/app/page classها و viewport variables | validation ساختاری دارد؛ visual regression واقعی ندارد |
+
+### روش بازتولید ریسک بحرانی composer (کد-محور؛ هنوز اجرا روی دستگاه نشده)
+
+1. با یک حساب وارد شو.
+2. یک گفتگوی خصوصی با مخاطب A باز کن تا `currentChatUser=A` شود.
+3. به یک گروه یا کانال برو؛ `spaces.js` مقدار `active` را تنظیم و کنترلر مرکزی نوع گفتگو را `space` می‌کند، ولی `currentChatUser` قبلی را پاک نمی‌کند.
+4. در composer گروه متنی بنویس و دکمه ارسال را بزن یا Enter را فشار بده.
+5. طبق کد فعلی، listener خصوصی `sendMessage` روی submit اجرا می‌شود و چون هنوز `currentUser` و `currentChatUser=A` موجودند، پیام خصوصی را به مسیر outbox می‌فرستد؛ سپس `onsubmit` گروه `send` پیام را در فضای فعال ثبت می‌کند.
+6. نتیجه مورد انتظار برای آزمون کنترل‌شده: یک پیام ناخواسته در گفتگوی خصوصی A و یک پیام در گروه. این نتیجه از مسیر کد استنتاج شده و تا اجرای آزمایش واقعی هنوز «مشاهده‌شده» ثبت نمی‌شود.
+
+### تصمیم‌های پیشنهادی برای مراحل بعد (هنوز تصویب نشده)
+
+- اولویت ۱: composer واحد با یک submit owner و یک Enter handler؛ dispatch براساس نوع گفتگو، همراه با guard نوع/شناسه گفتگو در شروع و پایان عملیات.
+- اولویت ۲: قرارداد startup برای ماژول‌های ضروری و اختیاری؛ شکست ماژول ضروری باید مانع boot شود و ماژول اختیاری باید degraded state مشخص داشته باشد.
+- اولویت ۳: نسخه‌بندی یکپارچه assetها و آزمون نصب/فعال‌سازی Service Worker در حضور صفحه قدیمی.
+- اولویت ۴: ممیزی CSS بر مبنای حذف overrideهای تکراری، نه افزودن selectorهای بیشتر.
+- اولویت ۵: آزمون نشست واقعی در iOS standalone و تفکیک خطاهای storage، cookie transfer، refresh و startup.
+
+### نتیجه و تحویل گام ۱
+
+- ممیزی ایستای معماری، entry pointها، ماژول‌های اصلی، stateهای مهم، رویدادهای اصلی، CSSهای اصلی، مسیرهای تماس، build، Service Worker و پوشش تست انجام شد.
+- گام ۱ برای **شناخت ساختاری و ایستا** تکمیل شد. آزمون روی دستگاه واقعی و مشاهده runtime در گام ۱۰ انجام خواهد شد و جزو ادعاهای تکمیل گام ۱ نیست.
+- هیچ کد اجرایی، تنظیمات Supabase، workflow یا تنظیمات انتشار تغییر نکرده است؛ فقط این سند مستندات به‌روزرسانی شده است.
+- **گام بعد: گام ۲ ـ ترسیم جریان اجرای برنامه و جریان‌های کاربر**؛ شامل نمودار startup، restore session، ورود/خروج، private/group/channel، ارسال/forward، تماس، قطع و وصل شبکه و به‌روزرسانی PWA.
