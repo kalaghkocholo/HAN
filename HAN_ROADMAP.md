@@ -39,7 +39,7 @@
 |---|---|---|---|
 | ۱ | شناخت کامل معماری و ساختار مخزن | نقشه ماژول‌ها، ترتیب بارگذاری، مالکیت state و eventها، مسیرهای انتشار و فهرست ریسک‌ها | تکمیل‌شده ـ ممیزی ایستا |
 | ۲ | نقشه اجرای برنامه و جریان‌های اصلی | نمودار startup، ورود، بازیابی نشست، گفتگو، گروه، فوروارد، تماس و خطا | تکمیل‌شده ـ نقشه جریان ایستا |
-| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | تعیین مالک واحد برای state، فرم‌ها، event listenerها و ارتباط ماژول‌ها | در حال انجام ـ طرح پیشنهادی آماده |
+| ۳ | مالکیت قابلیت‌ها و وضعیت مشترک | قرارداد تفصیلی سه کنترلر، API بین ماژول‌ها، چرخه عمر و آزمون‌های regression | در حال انجام ـ معماری مصوب؛ قرارداد تفصیلی پیشنهادی آماده |
 | ۴ | احراز هویت و ذخیره‌سازی | معماری نشست پایدار، چرخه refresh، ذخیره محلی و بازیابی امن | در انتظار |
 | ۵ | رابط کاربری و تعاملات آیفون | تجربه صحیح keyboard، viewport، safe area، لمس، پیمایش و حالت standalone | در انتظار |
 | ۶ | پیام‌ها، فوروارد، گروه‌ها و تماس‌ها | مسیرهای واحد و قابل آزمون، فهرست مخاطبان کامل، کنترل‌های تماس پایدار | در انتظار |
@@ -127,7 +127,7 @@
 
 ## نقطه ادامه
 
-در ادامه، گام ۱ را با خواندن کامل entry pointها، CSSهای مرتبط با composer/keyboard، ماژول‌های core و spaces و chat-menu، و مسیرهای auth و service worker تکمیل کن. سپس نمودار وابستگی و جدول «قابلیت ← مالک ← state ← eventها ← تست» بساز. قبل از هر تغییر اجرایی، پیشنهادها و اثرشان را برای تأیید کاربر ارائه کن.
+در ادامه، قرارداد تفصیلی سه کنترلر گام ۳ و معیارهای پذیرش آن را با کاربر نهایی کن. پس از تأیید طراحی تفصیلی، گام ۴ (احراز هویت و ذخیره‌سازی) را با ممیزی تازه کد، بررسی مستندات رسمی Supabase/WebKit و آزمون‌های لازم شروع کن. هیچ کد اجرایی یا تنظیمات backend بدون اجازه صریح جداگانه تغییر نکند.
 
 
 ## نتایج تکمیلی بررسی معماری و تحقیق گام ۱ ـ 2026-12-11
@@ -620,3 +620,175 @@ flowchart TD
 - قرارداد module readiness، generation token، cleanup چرخه عمر listenerها و آزمون‌های regression بخش‌های الزامی طراحی هستند.
 - تصویب معماری به‌معنی اجازه تغییر کد اجرایی نیست. **هیچ کد اجرایی، تنظیمات انتشار یا Supabase در این مرحله تغییر نکرده است.** پیش از هر پیاده‌سازی همچنان اجازه صریح جداگانه لازم است.
 - وضعیت گام ۳: **تصمیم معماری تصویب‌شده؛ طراحی تفصیلی و طرح آزمون باید پیش از ارائه پیشنهاد پیاده‌سازی تکمیل شود.**
+
+
+---
+
+# تکمیل طراحی تفصیلی گام ۳ ـ 2026-12-11
+
+## ۳.۹ ممیزی دوباره کد فعلی روی main
+
+این بخش بر اساس فایل‌های فعلی شاخه main تهیه شده است؛ هنوز هیچ تغییری در کد ایجاد نشده است.
+
+| فایل | وضعیت مشاهده‌شده | نتیجه طراحی |
+|---|---|---|
+| `js/core.js` | `FarnazConversationController` فعلی فقط `type/id/returnTo` را نگه می‌دارد؛ `generation`، `subscribe` و اعتبارسنجی snapshot ندارد. `recoverConnection()` نوع گفتگوی فعال را از controller نمی‌خواند و شرط private را با `currentChatUser` و کلاس DOM تشخیص می‌دهد. | controller باید مرجع authoritative شود؛ recovery نباید از متغیر قدیمی یا CSS class نوع گفتگو را حدس بزند. |
+| `js/chat-menu-v5.js` | روی فرم مشترک listener دائمی `submit` برای `sendMessage` دارد؛ Enter را نیز جداگانه به `requestSubmit()` وصل می‌کند. listenerهای `online` و `visibilitychange` مستقیماً `recoverConnection()` را اجرا می‌کنند. | این ماژول باید API ارسال خصوصی و outbox را ارائه کند، نه مالک submit/Enter یا lifecycle سراسری باشد. |
+| `js/spaces.js` | state مستقل `active/sub` دارد؛ روی فرم مشترک `onsubmit=send` تنظیم می‌کند و برای Enter listener جدا دارد. کانال فضای فعال با `.subscribe()` بدون status callback ساخته می‌شود. | API ارسال و `ensureSubscribed/reconcile` فضای فعال باید قابل فراخوانی از هماهنگ‌کننده‌ها باشد؛ callback وضعیت کانال الزامی است. |
+| `index.html` | loader اسکریپت‌های feature را به ترتیب بارگذاری می‌کند و سپس `FarnazBoot` را بررسی/اجرا می‌کند؛ قرارداد readiness یکسان برای همه قابلیت‌ها دیده نمی‌شود. | پس از بارگذاری اسکریپت‌ها، readiness قابلیت‌های ضروری باید صریح بررسی شود؛ اختیاری‌ها نباید بی‌دلیل کل برنامه را متوقف کنند. |
+| `package.json` و `tests/*.test.mjs` | آزمون‌ها با Node test runner اجرا می‌شوند؛ تست‌های مدل خالص و تست‌های مبتنی بر `vm`/mock وجود دارند. | برای controller و coordinatorها از Node built-in test و harnessهای فعلی استفاده شود؛ dependency تست جدید لازم نیست. |
+
+**سطح اطمینان:** مالکیت چندگانه submit/Enter و دو نقطه ورود recovery در کد قابل مشاهده و قطعی است. اثر دقیق آن بر رفتار واقعی Safari/iOS هنوز باید در آزمون دستگاه سنجیده شود.
+
+## ۳.۱۰ قرارداد نهایی پیشنهادی ConversationController
+
+### شکل state
+
+```js
+{
+  type: "none" | "private" | "space",
+  id: null | string,
+  spaceType: null | "group" | "channel",
+  accountId: null | string,
+  returnTo: "chatsPage" | "contactsPage",
+  generation: number
+}
+```
+
+قواعد:
+- در حالت `none`، مقدار `id` و `spaceType` باید `null` باشند.
+- در حالت `private`، `id` شناسه مخاطب و `spaceType=null` است.
+- در حالت `space`، `id` شناسه فضا و `spaceType` فقط `group` یا `channel` است.
+- `accountId` حسابی را مشخص می‌کند که این گفتگو به آن تعلق دارد؛ تعویض حساب باید state قبلی را بی‌اعتبار کند.
+- `generation` در هر transition، حتی بازکردن دوباره همان گفتگو، افزایش یابد؛ پس از logout نیز صفر نشود تا snapshot قدیمی تصادفاً معتبر نشود.
+- `get()` باید snapshot تازه و غیرقابل‌تغییر از state بدهد؛ تغییر شیء برگشتی نباید state داخلی را تغییر دهد.
+
+### API مورد نیاز
+
+- `get()`: snapshot خواندنی.
+- `openPrivate(peerId, returnTo)`: ورود به گفتگوی خصوصی.
+- `openSpace(spaceType, spaceId, returnTo)`: ورود به گروه/کانال.
+- `back()`: بستن گفتگوی فعال، اجرای cleanup مربوط به space در صورت نیاز و برگرداندن مقصد ناوبری.
+- `reset(reason)`: خروج، تعویض حساب یا پاک‌سازی کامل state.
+- `subscribe(listener)`: اطلاع‌رسانی transition؛ مقدار برگشتی تابع unsubscribe باشد.
+- `isCurrent(snapshot)`: اعتبارسنجی generation، accountId، type و id.
+
+برای مهاجرت تدریجی، نام و امضای فعلی `openSpace(type,id,returnTo)` و `get()` حفظ می‌شود؛ توسعه API نباید همه فراخواننده‌ها را یکباره بشکند. `currentChatUser` و `spaces.active` در دوره سازگاری می‌توانند برای داده profile و جزئیات فضا باقی بمانند، اما مرجع dispatch ارسال و recovery نخواهند بود.
+
+## ۳.۱۱ قرارداد ComposerCoordinator و ارسال پیام
+
+### مالکیت رویداد
+- تنها `ComposerCoordinator` یک listener برای `submit` فرم `#sendMessageForm` نصب می‌کند.
+- تنها همین هماهنگ‌کننده یک listener برای `keydown` روی `#messageText` نصب می‌کند.
+- کلیک دکمه ارسال و submit بومی فرم از همان مسیر عبور می‌کنند.
+- Enter بدون Shift، در صورت نبودن IME composition، `requestSubmit()` می‌کند؛ Shift+Enter newline را حفظ می‌کند.
+- هنگام `event.isComposing` یا کلید IME با `keyCode===229`، Enter نباید پیام را ارسال کند. این guard برای تایپ فارسی/صفحه‌کلیدهای ترکیبی مهم است.
+- ماژول‌های private و spaces دیگر listener مستقل submit/Enter روی composer مشترک نصب نمی‌کنند.
+
+### API ارسال ماژول‌ها
+- private sender یک API صریح مانند `FarnazPrivateMessageSender.send(snapshot)` ارائه می‌کند.
+- space sender یک API صریح مانند `FarnazSpaceMessageSender.send(snapshot)` ارائه می‌کند.
+- هر sender پیش از شروع، نوع گفتگو، شناسه، accountId و generation را اعتبارسنجی می‌کند.
+- داده فرم/فایل مورد ارسال در لحظه submit ثبت می‌شود تا تغییر گفتگو در حین upload، payload را عوض نکند.
+- جلوگیری از submit تکراری در سطح coordinator انجام می‌شود؛ قفل باید حداقل به حساب و مقصد گفتگو scope شود تا ارسال یک گفتگوی قبلی، بی‌دلیل ارسال در گفتگوی جدید را مسدود نکند.
+- idempotency و private outbox همچنان در لایه ارسال باقی می‌مانند؛ قفل UI جایگزین آن‌ها نیست.
+
+### قاعده حیاتی عملیات async
+اگر کاربر هنگام upload یا insert به گفتگوی دیگری رفت:
+- عملیات معتبر ارسال قبلی نباید صرفاً به‌خاطر تغییر صفحه لغو یا از پایگاه داده حذف شود.
+- نتیجه موفق باید وضعیت outbox/cache همان پیام را درست تکمیل کند.
+- اما نتیجه async قدیمی حق ندارد composer، متن draft، selection یا messageList گفتگوی جدید را تغییر دهد.
+- پیش از هر اثر UI، `isCurrent(snapshot)` و شناسه حساب دوباره بررسی شود.
+- پاک‌کردن متن composer فقط وقتی مجاز است که متن فعلی همان payload ارسال‌شده باشد و snapshot هنوز متعلق به گفتگوی باز باشد.
+
+## ۳.۱۲ قرارداد RecoveryCoordinator
+
+### ورودی‌های lifecycle
+یک هماهنگ‌کننده واحد مالک recovery خواهد بود:
+- `window.online`: شروع recovery پس از بازگشت شبکه.
+- `document.visibilitychange`: فقط هنگام visible شدن؛ با coalescing/throttle.
+- `window.pageshow`: برای بازگشت از page cache یا resume موبایل.
+- `offline`: فقط ثبت وضعیت و نمایش حالت آفلاین؛ retry در زمان قطع شبکه اجرا نشود.
+
+چک‌های به‌روزرسانی Service Worker و UI update باقی می‌مانند؛ این‌ها recovery پیام/Realtime نیستند و نباید بی‌دلیل در همان مسئولیت ادغام شوند.
+
+### dispatch بر اساس snapshot
+| وضعیت controller | عملیات مجاز |
+|---|---|
+| `private` | اطمینان از inbox subscription حساب؛ reconcile تاریخچه همان peer؛ refresh محدود inbox/contacts در صورت نیاز |
+| `space` | اطمینان از subscription همان space؛ reconcile پیام‌های همان space؛ جلوگیری از اجرای `loadPrivateMessages` |
+| `none` | refresh inbox/contacts و subscription حساب؛ بدون تغییر messageList یک گفتگوی بسته |
+
+### وضعیت Supabase Realtime
+- callback وضعیت `subscribe(status, err)` برای inbox و space الزامی است؛ `SUBSCRIBED`، `CHANNEL_ERROR`، `TIMED_OUT` و `CLOSED` باید قابل تشخیص باشند و خطای کامل برای عیب‌یابی ثبت شود، بدون token یا داده محرمانه.
+- `SUBSCRIBED` پس از reconnect، محرک reconcile دیتابیس است؛ Realtime فقط مسیر سریع اعلان باقی می‌ماند.
+- در خطا، کانال دوم روی کانال موجود ساخته نشود. ابتدا state کانال فعلی بررسی شود؛ تنها یک مالک اجازه retry/backoff یا ساخت مجدد کانال را داشته باشد.
+- برای حذف کانال space از API رسمی Supabase یعنی `removeChannel` استفاده شود؛ `AbortController` فقط listenerهای DOM را cleanup می‌کند و جایگزین teardown کانال نیست.
+- query دیتابیس منبع حقیقت باقی می‌ماند؛ پیام‌ها با شناسه یکتا deduplicate شوند و cursor مرتب‌سازی پایدار `created_at + id` باشد.
+- flush کردن private outbox پس از اتصال باید یک بار و از orchestration مرکزی انجام شود، نه از listenerهای مستقل feature.
+
+## ۳.۱۳ قرارداد readiness ماژول‌ها
+
+- هر قابلیت پس از آماده‌شدن API واقعی خود، وضعیت `ready` را در registry مشترک اعلام کند؛ اعلام زودهنگام پیش از تعریف توابع/اتصال‌های لازم ممنوع است.
+- قابلیت‌های ضروری برای تجربه پیام‌رسانی (core، conversation، private messaging، spaces و composer/recovery) باید پیش از boot کامل بررسی شوند.
+- قابلیت اختیاری مانند pilot تماس LiveKit باید وضعیت unavailable/degraded روشن داشته باشد و شکست آن نباید کل پیام‌رسان را از کار بیندازد.
+- برای تماس، fallback فقط وقتی مجاز است که مسیر دیگر کاملاً teardown شده باشد؛ دو موتور تماس نباید هم‌زمان مالک یک session باشند.
+- readiness باید امکان انتظار برای `readyPromise` را نیز داشته باشد اگر initialization واقعاً async است؛ در غیر این صورت یک boolean ساده کافی است.
+- loader در صورت نبودن قابلیت ضروری، boot را متوقف و خطای قابل فهم نشان می‌دهد؛ در قابلیت اختیاری، UI همان قابلیت را غیرفعال/در دسترس نبودن اعلام می‌کند.
+
+## ۳.۱۴ آزمون‌های regression و معیار پذیرش
+
+آزمون‌ها با Node test runner و mockهای فعلی، بدون dependency جدید نوشته شوند.
+
+1. **Transitionها:** `none → private A → space G → private B → none`؛ شناسه، accountId و generation در هر مرحله درست باشد.
+2. **اعتبار snapshot:** snapshot مربوط به private A بعد از رفتن به space G یا logout نامعتبر شود.
+3. **ارسال private:** submit و Enter فقط private sender را دقیقاً یک بار اجرا کند.
+4. **ارسال space:** پس از private A → space G، فقط space sender اجرا شود و هیچ outbox خصوصی برای A ساخته نشود.
+5. **بازگشت به private:** پس از space G → private B، فقط sender مخاطب B اجرا شود.
+6. **IME فارسی:** Enter در حال composition ارسال نکند؛ Shift+Enter خط جدید بسازد.
+7. **ارسال هم‌زمان:** double tap/submit تکراری برای همان مقصد یک ارسال ایجاد کند؛ تغییر مقصد در حین ارسال باعث پاک‌شدن draft جدید نشود.
+8. **نتیجه دیررس:** ارسال قبلی پس از تغییر گفتگو می‌تواند عملیات persistence خود را تمام کند، اما UI گفتگوی جدید را تغییر ندهد.
+9. **Recovery خصوصی:** reconnect در private A فقط تاریخچه A را reconcile کند.
+10. **Recovery گروه:** reconnect در space G فقط پیام‌های G را reconcile کند و هیچ query/نمایش private A رخ ندهد.
+11. **Recovery هم‌زمان:** online + pageshow + visibilitychange هم‌زمان، یک recovery مؤثر بسازند نه چند channel یا چند query تکراری.
+12. **Realtime status:** SUBSCRIBED پس از قطع اتصال یک reconcile انجام دهد؛ خطاها status و علت را ثبت کنند و channel duplicate نسازند.
+13. **Logout/account switch:** همه snapshotهای حساب قبلی، عملیات UI قدیمی و channelهای وابسته بی‌اعتبار شوند.
+14. **Readiness:** شکست required module مانع boot؛ شکست optional module فقط قابلیت مربوط را degraded کند.
+15. **یکپارچگی ارسال:** تعداد فراخوانی sender برای هر submit/Enter دقیقاً یک باشد.
+
+**گیت‌های پذیرش قبل از ادعای تکمیل:**
+- `npm test`، `npm run validate` و `npm run build` موفق باشند.
+- تغییرات هر بخش محدود و قابل بازبینی باشند؛ هیچ secret/token در test/log نباشد.
+- CI روی commit دقیق بررسی شود.
+- رفتار واقعی Safari و PWA نصب‌شده روی iPhone جداگانه آزموده شود؛ تست Node یا CI جای آن را نمی‌گیرد.
+
+## ۳.۱۵ ترتیب مهاجرت اجرایی پیشنهادی
+
+این ترتیب برای مرحله اجرای آینده است و فعلاً مجوز اجرای کد محسوب نمی‌شود:
+1. تست‌های خالص ConversationController و تست‌های regression ارسال/recovery اضافه شوند.
+2. controller با generation، account binding، subscribe و isCurrent توسعه یابد؛ فراخواننده‌های قدیمی از طریق API سازگار مهاجرت کنند.
+3. sender adapterهای private و space ارائه شوند؛ سپس مالکیت submit/Enter به ComposerCoordinator منتقل و listenerهای قبلی حذف شوند.
+4. RecoveryCoordinator معرفی شود؛ ابتدا APIهای reconcile/ensureSubscribed ماژول‌ها آماده و سپس listenerهای پراکنده حذف شوند.
+5. readiness registry و boot gate اضافه شود.
+6. بعد از هر بخش، تست و CI اجرا و diff بازبینی شود؛ در پایان، آزمون iPhone انجام شود.
+
+## ۳.۱۶ منابع رسمی تحقیق تکمیلی گام ۳
+
+1. **MDN — DOM events / AbortSignal**: استفاده از یک AbortSignal برای پاک‌سازی چند listener مرتبط و تفاوت handlerهای event با listenerهای ثبت‌شده.
+   - https://developer.mozilla.org/en-US/docs/Web/API/Document_Object_Model/Events
+2. **Supabase — JavaScript subscribe**: callback اشتراک status و err را دریافت می‌کند؛ خطای کامل برای یافتن cause مهم است.
+   - https://supabase.com/docs/reference/javascript/subscribe
+3. **Supabase — Realtime troubleshooting**: وضعیت‌های CHANNEL_ERROR، TIMED_OUT و CLOSED و ضرورت بررسی status و خطای کانال.
+   - https://supabase.com/kb/troubleshooting/realtime-messages-not-arriving
+4. **Supabase — removeChannel**: روش رسمی unsubscribe/remove/teardown یک کانال.
+   - https://supabase.com/docs/reference/javascript/removechannel
+5. **Node.js — Test runner**: چارچوب built-in برای تست‌های `node:test`، بدون نیاز به framework اضافی.
+   - https://nodejs.org/api/test.html
+
+## وضعیت گام ۳ پس از طراحی تفصیلی
+
+- معماری B: تصویب‌شده توسط کاربر.
+- قرارداد state، sender API، recovery lifecycle، readiness و test matrix: **پیشنهاد تفصیلی آماده بررسی کاربر**.
+- پیاده‌سازی: انجام نشده و نیازمند اجازه صریح جداگانه است.
+- گام ۳ تا زمان تأیید قرارداد تفصیلی و سپس آماده‌شدن طرح آزمون، در وضعیت «در حال انجام» می‌ماند.
+- گام بعد از نهایی‌شدن گام ۳: گام ۴ ـ احراز هویت و ذخیره‌سازی.
