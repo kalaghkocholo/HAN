@@ -180,7 +180,7 @@
 
 ### آزمون‌ها و CI
 
-- تست‌های موجود در مخزن: auth storage، viewport controller، service worker، private chat model، private message outbox و پنج تست مربوط به LiveKit؛ در مجموع ۹ فایل تست.
+- تست‌های موجود در مخزن: auth storage، viewport controller، service worker، private chat model، private message outbox و پنج تست مربوط به LiveKit؛ در مجموع ۱۰ فایل تست.
 - workflow فعلی روی push به `main` و pull request اجرا می‌شود؛ syntax، validation ایستا، تست‌ها، type-check و build را اجرا می‌کند.
 - پس از ثبت این سند، اجرای Validate و GitHub Pages در commit `458a4ac1752b03a9a41257481c24705c9069a0cd` با نتیجه success گزارش شده است. این فقط سلامت pipeline و انتشار فایل‌ها را نشان می‌دهد، نه عملکرد واقعی روی iPhone.
 - خلأ مهم: آزمون integration برای مالکیت composer/submit خصوصی-گروهی، آزمون end-to-end Supabase session در PWA واقعی و آزمون Safari keyboard وجود ندارد.
@@ -212,3 +212,28 @@
 - ریسک با اولویت بسیار بالا: dual submit در composer خصوصی/گروهی به‌علت دو مالک submit و باقی ماندن currentChatUser خصوصی هنگام باز کردن space.
 - ریسک با اولویت بالا: startup نیمه‌کاره پس از شکست feature script؛ ناهماهنگی version query رشته‌های CSS/JS/SW؛ فقدان آزمون واقعی Safari/iOS.
 - در ادامه گام ۱، جدول کامل «قابلیت ← مالک ← state ← eventها ← تست» و audit CSS/تماس‌ها را تکمیل کن؛ سپس گام ۲ را با نمودار جریان startup و جریان‌های کاربر آغاز کن. هیچ کد اجرایی را بدون تأیید جداگانه کاربر تغییر نده.
+
+
+### تکمیل بررسی CSS و معماری تماس ـ 2026-12-11
+
+#### CSS و composer / viewport
+
+- صفحه از چند لایه CSS استفاده می‌کند: inline styles در `index.html`، `styles.css`، `spaces.css`، `chat-viewport.css` و `call-ui.css`.
+- `styles.css` خودش حدود 105 KB و 1428 خط است؛ `spaces.css` حدود 21 KB و 748 خط؛ `chat-viewport.css` حدود 6.9 KB و 81 خط.
+- layout مشترک composer و header در `styles.css` تعریف شده، اما قوانین خاص گروه و پیام‌ها در `spaces.css` و موقعیت ثابت composer/viewport در `chat-viewport.css` نیز اعمال می‌شوند.
+- برای `#messageList` و `.space-message` چندین دسته قانون تکراری در `spaces.css` وجود دارد؛ در `styles.css` نیز header و call-button در چند بخش متوالی دوباره override می‌شوند.
+- استفاده گسترده از `!important` در layout گفتگو نشان می‌دهد CSS طی اصلاحات مرحله‌ای لایه‌لایه شده است. این به‌خودی‌خود اثبات‌کننده خطای ظاهری نیست، اما تغییر کوچک می‌تواند به selectorهای دیرتر وابسته باشد.
+- نتیجه: گام ۵ باید به‌جای افزودن override جدید، ابتدا cascade و ترتیب بارگذاری را به‌صورت جدول selector/property audit کند؛ سپس مالکیت CSS هر جزء را مشخص کند. تست viewport فعلی، controller را در VM با mockهای visualViewport و ResizeObserver اجرا می‌کند، نه در Safari standalone.
+
+#### معماری تماس
+
+- `calls.js` مسیر WebRTC قدیمی را پیاده‌سازی می‌کند و همیشه در فهرست feature scriptها بارگذاری می‌شود.
+- مسیر LiveKit فقط با query string `livekitPilot=1` فعال می‌شود؛ در آن حالت index، ماژول‌های LiveKit را نیز بارگذاری می‌کند.
+- `calls.js` در `startCall()` و `setUser()` براساس همان flag به LiveKit delegate می‌کند و مسیر قدیمی را teardown/پنهان می‌کند؛ بنابراین در کد، انتخاب مسیر به‌صورت feature flag طراحی شده و قرار نیست دو موتور تماس هم‌زمان مالک یک تماس باشند.
+- با این حال باید تست integration بررسی کند که تغییر flag/صفحه، auth event، تماس در حال اجرا و ورود مجدد باعث فعال ماندن دو subscription یا دو UI نشود. تست‌های موجود LiveKit عمدتاً اجزای LiveKit را جداگانه تست می‌کنند؛ رفتار همزیستی با موتور قدیمی و کل اپ هنوز پوشش end-to-end ندارد.
+
+#### وضعیت تست‌ها و مخزن
+
+- شمارش دقیق پوشه `tests/`: ۱۰ فایل تست.
+- آخرین workflowهای مخزن پس از ثبت roadmap روی commit `458a4ac`، Validate و Pages build/deployment را با conclusion=success گزارش کردند. commit بعدی مستندات معماری نیز اکنون در `main` ثبت شده است؛ این نتیجه‌ها را نباید به‌عنوان تأیید runtime آیفون تعبیر کرد.
+- شاخه‌های Git در پاسخ API فقط `main` را نشان می‌دهند. Branch protection در وضعیت فعلی فعال نیست؛ این موضوع برای تصمیم‌های آینده درباره محافظت از شاخه اصلی قابل بررسی است، اما در این گام تغییری اعمال نمی‌شود.
